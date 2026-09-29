@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+:root {
+  --background: #fffdf9;
+  --foreground: #1f1b16;
+  --muted: #f3eee6;
+  --muted-foreground: #7a7065;
+  --border: #e7e0d5;
+  --primary: #e2572f;
+  --primary-foreground: #ffffff;
+  --secondary: #f3eee6;
+  --secondary-foreground: #1f1b16;
+  --destructive: #d23b3b;
+  --ring: #e2572f;
+
+  /* 지도 */
+  --map-sea: #f4efe6;
+  --region-unvisited: #e6ddcf;
+  --region-hover: #d6c8b4;
+  --region-stroke: #fffdf9;
+  --level1-stroke: #a8998a;
+  --region-selected: #e2572f;
+  --label: #3b332b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #16140f;
+    --foreground: #f1ece4;
+    --muted: #262219;
+    --muted-foreground: #a79d90;
+    --border: #353026;
+    --primary: #f06a43;
+    --secondary: #262219;
+    --secondary-foreground: #f1ece4;
+
+    --map-sea: #100f0b;
+    --region-unvisited: #2d2920;
+    --region-hover: #3e382c;
+    --region-stroke: #16140f;
+    --level1-stroke: #6c6252;
+    --region-selected: #f06a43;
+    --label: #f1ece4;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-destructive: var(--destructive);
+  --color-ring: var(--ring);
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+    "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* ---------- 여행 지도 ---------- */
+
+.map-surface {
+  background: radial-gradient(circle at 50% 40%, var(--background), var(--map-sea));
+}
+
+.travel-map .region {
+  cursor: pointer;
+}
+
+.travel-map .region-base {
+  fill: var(--region-unvisited);
+  transition: fill 120ms;
+}
+
+.travel-map .region-outline {
+  fill: none;
+  stroke: var(--region-stroke);
+  stroke-width: 0.6px;
+  vector-effect: non-scaling-stroke;
+}
+
+.travel-map .region-photo {
+  transition: filter 120ms;
+}
+
+/* HOVER */
+.travel-map .region:hover .region-base {
+  fill: var(--region-hover);
+}
+.travel-map .region:hover .region-photo {
+  filter: brightness(1.12) saturate(1.1);
+}
+.travel-map .region:hover .region-outline {
+  stroke: var(--foreground);
+  stroke-width: 1.2px;
+}
+.travel-map .region:hover {
+  /* 테두리가 이웃 지역 위에 그려지도록 */
+  isolation: isolate;
+}
+
+/* VISITED */
+.travel-map .region[data-state="visited"] .region-outline {
+  stroke-width: 0.9px;
+}
+
+.travel-map .level1-borders {
+  fill: none;
+  stroke: var(--level1-stroke);
+  stroke-width: 1.1px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.travel-map .country-outline {
+  fill: none;
+  stroke: var(--level1-stroke);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+/* SELECTED */
+.travel-map .region-selected {
+  fill: none;
+  stroke: var(--region-selected);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.travel-map .region-labels text {
+  fill: var(--label);
+  text-anchor: middle;
+  dominant-baseline: middle;
+  paint-order: stroke;
+  stroke: var(--background);
+  stroke-width: 0.25em;
+  stroke-linejoin: round;
+  font-weight: 500;
+  pointer-events: none;
+}

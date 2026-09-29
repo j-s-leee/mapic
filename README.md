@@ -1,0 +1,95 @@
+# mapic
+
+> 내가 여행한 지역을 내가 찍은 사진으로 하나씩 채워 완성해가는 지도.
+
+대한민국 시/군/구(250개) 지도에서 지역을 누르면 그 지역에서 찍은 사진 목록이 열리고,
+고른 사진이 지역의 실제 경계 모양으로 잘려 지도를 채웁니다.
+
+## 실행
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm test           # 지도/지역 판정 테스트 (vitest)
+npm run lint
+npm run build
+```
+
+## 지금 되는 것 (Phase 1 + 사진 등록 일부)
+
+| 기능 | 상태 |
+| --- | --- |
+| 대한민국 시/군/구 지도 (SVG + GeoJSON), 시/도 경계 강조 | ✅ |
+| 지역 상태: 미방문 / 방문(사진 채움) / 선택 / hover | ✅ |
+| 지역 클릭 → 사진 목록(bottom sheet, 데스크톱은 side panel) | ✅ |
+| 사진 선택 → [지도에 적용] → clipPath 로 지역을 사진으로 채움 | ✅ |
+| 대표 사진 변경·해제, 새로고침 후 유지 | ✅ (IndexedDB) |
+| 줌/팬, 지역 클릭 시 해당 지역으로 이동, 확대 시 지역 이름 표시 | ✅ |
+| 사진 업로드 → EXIF GPS → 지역 자동 지정 | ✅ (브라우저에서 처리) |
+| GPS 없는 사진은 지역 직접 선택 | ✅ |
+| 간단한 여행 통계 (방문 지역 수, 방문율, 사진 수, 시/도별) | ✅ |
+| 샘플 사진 (지역별 6장, 핵심 인터랙션 검증용) | ✅ |
+| Google 로그인, Supabase 저장, R2 업로드 | ⏳ Phase 2·4 |
+
+현재 모든 데이터는 브라우저의 IndexedDB 에 저장됩니다. 업로드한 사진은 브라우저에서
+WebP 원본(긴 변 2048px)과 지도용 썸네일(640px)로 변환해 저장합니다.
+
+## 구조
+
+```
+public/geo/kr-sigungu.topo.json   대한민국 시/군/구 경계 (KOSTAT 2018, TopoJSON)
+src/lib/geo/
+  countries.ts    국가 설정 (Country → Level 1 → Level 2). 국가 추가는 여기에
+  load.ts         TopoJSON → 지역 목록, SVG path, 시/도 경계선
+  locate.ts       GPS 좌표 → 지역 판정 (point-in-polygon)
+src/lib/photos/process.ts         EXIF 추출(exifr) + WebP 리사이즈
+src/lib/travel/
+  types.ts        Photo / RegionSelection / TravelRepository
+  local-repository.ts             IndexedDB 구현 (Phase 1)
+  samples.ts      샘플 사진 생성
+  use-travel.ts   화면 상태 훅
+src/components/
+  travel-map.tsx  지도 (clipPath 채우기, d3-zoom)
+  region-panel.tsx                지역 사진 목록 / 대표 사진 지정
+  upload-dialog.tsx               사진 등록 (GPS 자동 / 수동 지역 선택)
+supabase/migrations/0001_init.sql users · regions · photos · region_selections + RLS
+```
+
+### 지도 → 사진 채우기
+
+```
+TopoJSON ─ topojson-client ─▶ GeoJSON Feature (지역 1개)
+        ─ d3-geo (평면 투영) ─▶ SVG path
+        ─ <clipPath> ─▶ <image preserveAspectRatio="xMidYMid slice">
+```
+
+지역 범위(bounding box)를 사진으로 덮고 지역 path 로 잘라 경계 모양대로 보이게 합니다.
+좁은 영역이므로 구면 투영 대신 기준 위도의 cos 값으로 경도를 보정한 평면 투영을 사용해
+GeoJSON ring 방향 문제를 피합니다.
+
+### 저장소 교체
+
+화면은 `TravelRepository` 인터페이스에만 의존합니다. Phase 2 에서 `LocalTravelRepository`
+대신 Supabase(메타데이터) + R2(이미지, 서버에서 Sharp 로 변환) 구현을 추가하고
+`use-travel.ts` 의 `getRepository()` 만 바꾸면 됩니다. DB 스키마는
+`supabase/migrations/0001_init.sql` 에 있습니다.
+
+### 지역 ID
+
+`{국가코드}-{행정구역코드}` 형식입니다 (예: `KR-31050` 부천시). 현재 코드는
+KOSTAT 2018 시군구 코드이며 앞 두 자리가 시/도입니다.
+
+## 로드맵
+
+1. ~~핵심 UI 검증: 지도 → 지역 클릭 → 사진 선택 → 영역 채우기~~
+2. 실제 사진: R2 업로드, Supabase 등록, 지역별 사진 목록
+3. ~~GPS/EXIF 지역 자동 판정~~ (브라우저 버전 완료, 서버 측 검증 예정)
+4. 계정: Google 로그인, 내 여행 지도
+5. 여행 통계 (기본 통계는 선반영)
+6. 공유: `/travel/{username}`
+7. 모바일 앱 (React Native / Expo)
+
+## 데이터 출처
+
+시/군/구 경계: [southkorea/southkorea-maps](https://github.com/southkorea/southkorea-maps)
+(통계청 2018 행정구역 경계, 단순화 TopoJSON).

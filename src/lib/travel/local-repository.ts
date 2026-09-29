@@ -1,0 +1,122 @@
+import { createStore, del, get, set, type UseStore } from "idb-keyval";
+import type {
+  ImageVariant,
+  NewPhoto,
+  Photo,
+  RegionSelection,
+  TravelRepository,
+} from "./types";
+
+const PHOTOS_KEY = "photos";
+const SELECTIONS_KEY = "selections";
+
+const blobKey = (photoId: string, variant: ImageVariant) =>
+  `${photoId}/${variant}`;
+
+/**
+ * IndexedDB 기반 저장소 (Phase 1).
+ * 새로고침해도 대표 사진과 업로드한 사진이 유지된다.
+ */
+export class LocalTravelRepository implements TravelRepository {
+  private meta: UseStore;
+  private blobs: UseStore;
+  private urls = new Map<string, string>();
+
+  constructor() {
+    this.meta = createStore("mapic-meta", "kv");
+    this.blobs = createStore("mapic-blobs", "kv");
+  }
+
+  async listPhotos(): Promise<Photo[]> {
+    return (await get<Photo[]>(PHOTOS_KEY, this.meta)) ?? [];
+  }
+
+  async addPhoto({ original, thumbnail, meta }: NewPhoto): Promise<Photo> {
+    const photo: Photo = {
+      ...meta,
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+    };
+    await set(blobKey(photo.id, "original"), original, this.blobs);
+    await set(blobKey(photo.id, "thumbnail"), thumbnail, this.blobs);
+    const photos = await this.listPhotos();
+    await set(PHOTOS_KEY, [...photos, photo], this.meta);
+    return photo;
+  }
+
+  async updatePhotoRegion(photoId: string, regionId: string) {
+    const photos = await this.listPhotos();
+    const before = photos.find((p) => p.id === photoId);
+    await set(
+      PHOTOS_KEY,
+      photos.map((p) =>
+        p.id === photoId ? { ...p, regionId, regionSource: "manual" as const } : p,
+      ),
+      this.meta,
+    );
+    if (before?.regionId && before.regionId !== regionId) {
+      await this.dropSelectionsOf(photoId);
+    }
+  }
+
+  async deletePhoto(photoId: string) {
+    const photos = await this.listPhotos();
+    await set(
+      PHOTOS_KEY,
+      photos.filter((p) => p.id !== photoId),
+      this.meta,
+    );
+    await this.dropSelectionsOf(photoId);
+    for (const variant of ["original", "thumbnail"] as const) {
+      const key = blobKey(photoId, variant);
+      await del(key, this.blobs);
+      const url = this.urls.get(key);
+      if (url) {
+        URL.revokeObjectURL(url);
+        this.urls.delete(key);
+      }
+    }
+  }
+
+  async getImageUrl(photoId: string, variant: ImageVariant) {
+    const key = blobKey(photoId, variant);
+    const cached = this.urls.get(key);
+    if (cached) return cached;
+    const blob = await get<Blob>(key, this.blobs);
+    if (!blob) return null;
+    const url = URL.createObjectURL(blob);
+    this.urls.set(key, url);
+    return url;
+  }
+
+  async listSelections(): Promise<RegionSelection[]> {
+    return (await get<RegionSelection[]>(SELECTIONS_KEY, this.meta)) ?? [];
+  }
+
+  async setSelection(regionId: string, photoId: string) {
+    const selection: RegionSelection = {
+      regionId,
+      photoId,
+      updatedAt: new Date().toISOString(),
+    };
+    const rest = (await this.listSelections()).filter(
+      (s) => s.regionId !== regionId,
+    );
+    await set(SELECTIONS_KEY, [...rest, selection], this.meta);
+    return selection;
+  }
+
+  async clearSelection(regionId: string) {
+    const rest = (await this.listSelections()).filter(
+      (s) => s.regionId !== regionId,
+    );
+    await set(SELECTIONS_KEY, rest, this.meta);
+  }
+
+  private async dropSelectionsOf(photoId: string) {
+    const rest = (await this.listSelections()).filter(
+      (s) => s.photoId !== photoId,
+    );
+    await set(SELECTIONS_KEY, rest, this.meta);
+  }
+}

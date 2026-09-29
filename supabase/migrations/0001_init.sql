@@ -1,0 +1,98 @@
+-- mapic 초기 스키마 (Phase 2 ~ 4 에서 사용)
+-- 이미지 파일은 Cloudflare R2 에 저장하고, DB 에는 URL/키만 저장한다.
+--   R2: users/{userId}/photos/{photoId}/original.webp
+--       users/{userId}/photos/{photoId}/thumbnail.webp
+
+create table public.users (
+  id          uuid primary key references auth.users (id) on delete cascade,
+  email       text not null,
+  username    text unique,
+  avatar_url  text,
+  created_at  timestamptz not null default now()
+);
+
+-- 지역 기본 정보. 경계(GeoJSON)는 정적 파일(public/geo)로 관리한다.
+-- id 는 국가 간 유일하도록 "{country_code}-{code}" 형식 (예: KR-31050)
+create table public.regions (
+  id            text primary key,
+  country_code  char(2) not null,
+  code          text not null,
+  name          text not null,
+  level         text not null check (level in ('level1', 'level2')),
+  parent_id     text references public.regions (id),
+  created_at    timestamptz not null default now(),
+  unique (country_code, code)
+);
+
+create table public.photos (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null references public.users (id) on delete cascade,
+  image_url      text not null,
+  thumbnail_url  text not null,
+  width          int,
+  height         int,
+  latitude       double precision,
+  longitude      double precision,
+  region_id      text references public.regions (id),
+  region_source  text not null default 'manual' check (region_source in ('gps', 'manual')),
+  camera         text,
+  file_name      text,
+  taken_at       timestamptz,
+  created_at     timestamptz not null default now()
+);
+
+create index photos_user_region_idx on public.photos (user_id, region_id);
+
+-- 사용자가 지역에 지정한 대표 사진 (사용자 × 지역 당 1개)
+create table public.region_selections (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references public.users (id) on delete cascade,
+  region_id   text not null references public.regions (id),
+  photo_id    uuid not null references public.photos (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  unique (user_id, region_id)
+);
+
+-- ---------- Row Level Security ----------
+
+alter table public.users enable row level security;
+alter table public.regions enable row level security;
+alter table public.photos enable row level security;
+alter table public.region_selections enable row level security;
+
+create policy "regions are public" on public.regions
+  for select using (true);
+
+create policy "users read own profile" on public.users
+  for select using (auth.uid() = id);
+create policy "users update own profile" on public.users
+  for update using (auth.uid() = id);
+
+create policy "photos owner all" on public.photos
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create policy "selections owner all" on public.region_selections
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 대표 사진은 같은 사용자, 같은 지역의 사진이어야 한다.
+create or replace function public.check_region_selection()
+returns trigger language plpgsql as $$
+begin
+  if not exists (
+    select 1 from public.photos p
+    where p.id = new.photo_id
+      and p.user_id = new.user_id
+      and p.region_id = new.region_id
+  ) then
+    raise exception 'photo % does not belong to region % of user %',
+      new.photo_id, new.region_id, new.user_id;
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+create trigger region_selections_check
+  before insert or update on public.region_selections
+  for each row execute function public.check_region_selection();
