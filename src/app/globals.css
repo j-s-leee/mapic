@@ -150,3 +150,12 @@ body {
   font-weight: 500;
   pointer-events: none;
 }
+
+/* 줌 단계: overview 에서는 그룹(서울특별시, 수원시 등)을 하나로, detail 에서는 구 단위로 */
+.travel-map[data-zoom="overview"] .regions-layer .region[data-grouped],
+.travel-map[data-zoom="overview"] .region-labels {
+  display: none;
+}
+.travel-map[data-zoom="detail"] .groups-layer {
+  display: none;
+}

@@ -1,8 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { PhotoCrop } from "./crop";
 import { LocalTravelRepository } from "./local-repository";
-import { isSamplePhotoId, sampleImageUrl } from "./samples";
+import {
+  isSamplePhotoId,
+  SAMPLE_HEIGHT,
+  SAMPLE_WIDTH,
+  sampleImageUrl,
+} from "./samples";
 import type {
   ImageVariant,
   NewPhoto,
@@ -117,9 +123,23 @@ export function useTravel() {
     return map;
   }, [photos]);
 
+  /** 사진 원본 비율 계산용 크기. 샘플은 고정 크기다. */
+  const photoSize = useMemo(() => {
+    const byId = new Map(photos.map((p) => [p.id, p]));
+    return (id: string): [number, number] => {
+      if (isSamplePhotoId(id)) return [SAMPLE_WIDTH, SAMPLE_HEIGHT];
+      const p = byId.get(id);
+      return p ? [p.width, p.height] : [1, 1];
+    };
+  }, [photos]);
+
   const setRepresentative = useCallback(
-    async (regionId: string, photoId: string) => {
-      const selection = await getRepository().setSelection(regionId, photoId);
+    async (regionId: string, photoId: string, crop?: PhotoCrop) => {
+      const selection = await getRepository().setSelection(
+        regionId,
+        photoId,
+        crop,
+      );
       setSelections((prev) => [
         ...prev.filter((s) => s.regionId !== regionId),
         selection,
@@ -167,6 +187,7 @@ export function useTravel() {
     selections,
     selectionByRegion,
     photosByRegion,
+    photoSize,
     imageUrl,
     ensureUrls,
     setRepresentative,

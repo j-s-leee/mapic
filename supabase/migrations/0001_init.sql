@@ -13,12 +13,15 @@ create table public.users (
 
 -- 지역 기본 정보. 경계(GeoJSON)는 정적 파일(public/geo)로 관리한다.
 -- id 는 국가 간 유일하도록 "{country_code}-{code}" 형식 (예: KR-31050)
+-- group 은 줌 아웃 시 하나로 보이는 묶음이다 (예: 수원시 KR-31010).
+--   특별시·광역시 묶음은 level1 행(KR-11)을 그대로 쓴다.
+--   level2 의 parent_id 는 묶음이 있으면 묶음, 없으면 level1 을 가리킨다.
 create table public.regions (
   id            text primary key,
   country_code  char(2) not null,
   code          text not null,
   name          text not null,
-  level         text not null check (level in ('level1', 'level2')),
+  level         text not null check (level in ('level1', 'group', 'level2')),
   parent_id     text references public.regions (id),
   created_at    timestamptz not null default now(),
   unique (country_code, code)
@@ -43,12 +46,16 @@ create table public.photos (
 
 create index photos_user_region_idx on public.photos (user_id, region_id);
 
--- 사용자가 지역에 지정한 대표 사진 (사용자 × 지역 당 1개)
+-- 사용자가 지역(또는 묶음)에 지정한 대표 사진 (사용자 × 지역 당 1개)
+-- crop_*: 지역 안에서 사진이 보이는 위치 (0~1) 와 확대 배율 (1~5)
 create table public.region_selections (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null references public.users (id) on delete cascade,
   region_id   text not null references public.regions (id),
   photo_id    uuid not null references public.photos (id) on delete cascade,
+  crop_x      real not null default 0.5 check (crop_x between 0 and 1),
+  crop_y      real not null default 0.5 check (crop_y between 0 and 1),
+  crop_zoom   real not null default 1 check (crop_zoom between 1 and 5),
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   unique (user_id, region_id)
@@ -75,15 +82,16 @@ create policy "photos owner all" on public.photos
 create policy "selections owner all" on public.region_selections
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
--- 대표 사진은 같은 사용자, 같은 지역의 사진이어야 한다.
+-- 대표 사진은 같은 사용자의, 그 지역(또는 묶음에 속한 지역)의 사진이어야 한다.
 create or replace function public.check_region_selection()
 returns trigger language plpgsql as $$
 begin
   if not exists (
     select 1 from public.photos p
+    join public.regions r on r.id = p.region_id
     where p.id = new.photo_id
       and p.user_id = new.user_id
-      and p.region_id = new.region_id
+      and (r.id = new.region_id or r.parent_id = new.region_id)
   ) then
     raise exception 'photo % does not belong to region % of user %',
       new.photo_id, new.region_id, new.user_id;

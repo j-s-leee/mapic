@@ -25,6 +25,9 @@ npm run build
 | 사진 선택 → [지도에 적용] → clipPath 로 지역을 사진으로 채움 | ✅ |
 | 대표 사진 변경·해제, 새로고침 후 유지 | ✅ (IndexedDB) |
 | 줌/팬, 지역 클릭 시 해당 지역으로 이동, 확대 시 지역 이름 표시 | ✅ |
+| 줌 단계: 서울·수원 등은 줌 아웃 시 대표 사진 한 장, 줌 인 시 구 단위로 | ✅ |
+| 사진이 지역을 항상 꽉 채움 + 사진 위치/확대 조정 | ✅ |
+| 헤더 "지역별" 목록에서 시/도를 누르면 해당 지역으로 이동 | ✅ |
 | 사진 업로드 → EXIF GPS → 지역 자동 지정 | ✅ (브라우저에서 처리) |
 | GPS 없는 사진은 지역 직접 선택 | ✅ |
 | 간단한 여행 통계 (방문 지역 수, 방문율, 사진 수, 시/도별) | ✅ |
@@ -40,17 +43,19 @@ WebP 원본(긴 변 2048px)과 지도용 썸네일(640px)로 변환해 저장합
 public/geo/kr-sigungu.topo.json   대한민국 시/군/구 경계 (KOSTAT 2018, TopoJSON)
 src/lib/geo/
   countries.ts    국가 설정 (Country → Level 1 → Level 2). 국가 추가는 여기에
-  load.ts         TopoJSON → 지역 목록, SVG path, 시/도 경계선
+  load.ts         TopoJSON → 지역 목록, 그룹(합친 경계), SVG path, 시/도 경계선
   locate.ts       GPS 좌표 → 지역 판정 (point-in-polygon)
 src/lib/photos/process.ts         EXIF 추출(exifr) + WebP 리사이즈
 src/lib/travel/
   types.ts        Photo / RegionSelection / TravelRepository
   local-repository.ts             IndexedDB 구현 (Phase 1)
+  crop.ts         사진이 지역을 덮는 배치 계산 + 위치 조정 값
   samples.ts      샘플 사진 생성
   use-travel.ts   화면 상태 훅
 src/components/
   travel-map.tsx  지도 (clipPath 채우기, d3-zoom)
   region-panel.tsx                지역 사진 목록 / 대표 사진 지정
+  crop-editor.tsx                 사진 위치 조정 (드래그, 확대)
   upload-dialog.tsx               사진 등록 (GPS 자동 / 수동 지역 선택)
 supabase/migrations/0001_init.sql users · regions · photos · region_selections + RLS
 ```
@@ -64,6 +69,16 @@ TopoJSON ─ topojson-client ─▶ GeoJSON Feature (지역 1개)
 ```
 
 지역 범위(bounding box)를 사진으로 덮고 지역 path 로 잘라 경계 모양대로 보이게 합니다.
+사진 배치는 `crop.ts` 의 `coverRect` 가 직접 계산하며, 위치·확대 값과 관계없이 항상
+지역 범위 전체를 덮습니다. 위치 조정 값은 대표 사진 지정(`region_selections`)에 함께 저장됩니다.
+
+### 줌 단계와 그룹
+
+특별시·광역시의 자치구(서울 25개 구 등)와 일반구가 있는 시(수원시, 창원시 등)는
+그룹으로 묶입니다. 화면 배율이 낮을 때(`data-zoom="overview"`)는 그룹 하나에 대표 사진
+한 장을 보여주고, 확대하면(`detail`) 구 단위로 나뉩니다. 그룹 대표 사진은 직접 지정할 수 있고,
+지정하지 않으면 가장 최근에 지정한 구의 사진을 씁니다. 그룹 기준은
+`countries.ts` 의 `groupOf` 에 있습니다. 방문 통계는 시/군/구 단위로만 셉니다.
 좁은 영역이므로 구면 투영 대신 기준 위도의 cos 값으로 경도를 보정한 평면 투영을 사용해
 GeoJSON ring 방향 문제를 피합니다.
 

@@ -4,10 +4,11 @@ import { ImagePlus, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_COUNTRY } from "@/lib/geo/countries";
 import { loadCountryMap } from "@/lib/geo/load";
-import type { CountryMap, RegionShape } from "@/lib/geo/types";
+import type { CountryMap, MapArea } from "@/lib/geo/types";
+import type { RegionSelection } from "@/lib/travel/types";
 import { useTravel } from "@/lib/travel/use-travel";
 import { RegionPanel } from "./region-panel";
-import { TravelMap, type TravelMapHandle } from "./travel-map";
+import { TravelMap, type AreaFill, type TravelMapHandle } from "./travel-map";
 import { TravelStats } from "./travel-stats";
 import { Button } from "./ui/button";
 import { UploadDialog } from "./upload-dialog";
@@ -28,30 +29,66 @@ export function MapApp() {
       );
   }, []);
 
-  const { selectionByRegion, photosByRegion, imageUrl, photos } = travel;
+  const { selectionByRegion, photosByRegion, imageUrl, photoSize, photos } =
+    travel;
 
   const fills = useMemo(() => {
-    const result = new Map<string, string>();
-    for (const [regionId, s] of selectionByRegion) {
+    const result = new Map<string, AreaFill>();
+    if (!map) return result;
+    const toFill = (s: RegionSelection, withCrop: boolean): AreaFill | null => {
       const url = imageUrl(s.photoId, "thumbnail");
-      if (url) result.set(regionId, url);
+      if (!url) return null;
+      const [width, height] = photoSize(s.photoId);
+      return { url, width, height, crop: withCrop ? s.crop : undefined };
+    };
+    for (const r of map.regions) {
+      const s = selectionByRegion.get(r.id);
+      const fill = s && toFill(s, true);
+      if (fill) result.set(r.id, fill);
+    }
+    // 그룹: 직접 지정한 대표 사진, 없으면 가장 최근에 지정한 구성 지역의 사진.
+    // 구성 지역의 위치 조정 값은 그 지역 모양 기준이므로 그룹에는 쓰지 않는다.
+    for (const g of map.groups) {
+      const own = selectionByRegion.get(g.id);
+      const latest = g.memberIds
+        .map((id) => selectionByRegion.get(id))
+        .filter((s): s is RegionSelection => !!s)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      const fill = own ? toFill(own, true) : latest ? toFill(latest, false) : null;
+      if (fill) result.set(g.id, fill);
     }
     return result;
-  }, [selectionByRegion, imageUrl]);
+  }, [map, selectionByRegion, imageUrl, photoSize]);
 
-  const visitedIds = useMemo(
-    () => new Set(selectionByRegion.keys()),
-    [selectionByRegion],
-  );
+  /** 방문 통계는 시/군/구 단위로만 센다 (그룹 대표 사진은 제외) */
+  const visitedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const r of map?.regions ?? [])
+      if (selectionByRegion.has(r.id)) ids.add(r.id);
+    return ids;
+  }, [map, selectionByRegion]);
 
-  const selected = useMemo(
-    () => map?.regions.find((r) => r.id === selectedId) ?? null,
+  const selected = useMemo<MapArea | null>(
+    () =>
+      map?.regions.find((r) => r.id === selectedId) ??
+      map?.groups.find((g) => g.id === selectedId) ??
+      null,
     [map, selectedId],
   );
 
-  const handleSelect = useCallback((region: RegionShape | null) => {
-    setSelectedId(region?.id ?? null);
-    if (region) mapRef.current?.focusRegion(region);
+  const selectedPhotos = useMemo(() => {
+    if (!selected) return [];
+    if (selected.kind === "region") return photosByRegion.get(selected.id) ?? [];
+    return selected.memberIds
+      .flatMap((id) => photosByRegion.get(id) ?? [])
+      .sort((a, b) =>
+        (b.takenAt ?? b.createdAt).localeCompare(a.takenAt ?? a.createdAt),
+      );
+  }, [selected, photosByRegion]);
+
+  const handleSelect = useCallback((area: MapArea | null) => {
+    setSelectedId(area?.id ?? null);
+    if (area) mapRef.current?.focusArea(area);
   }, []);
 
   if (mapError) {
@@ -76,7 +113,9 @@ export function MapApp() {
         {map && (
           <TravelStats
             regions={map.regions}
+            level1={map.level1}
             visitedIds={visitedIds}
+            onFocusLevel1={(area) => mapRef.current?.focusBounds(area.bounds, 6)}
             photoCount={photos.length}
           />
         )}
@@ -119,11 +158,18 @@ export function MapApp() {
           <aside className="h-[55dvh] shrink-0 border-t border-border shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.2)] md:h-auto md:w-[380px] md:border-l md:border-t-0 md:shadow-none">
             <RegionPanel
               key={selected.id}
-              region={selected}
-              photos={photosByRegion.get(selected.id) ?? []}
+              area={selected}
+              photos={selectedPhotos}
+              visitedMembers={
+                selected.kind === "group"
+                  ? selected.memberIds.filter((id) => visitedIds.has(id)).length
+                  : undefined
+              }
               selection={selectionByRegion.get(selected.id)}
               travel={travel}
-              onApply={(photoId) => travel.setRepresentative(selected.id, photoId)}
+              onApply={(photoId, crop) =>
+                travel.setRepresentative(selected.id, photoId, crop)
+              }
               onClear={() => travel.clearRepresentative(selected.id)}
               onUpload={() => setUploadOpen(true)}
               onClose={() => setSelectedId(null)}
@@ -137,7 +183,7 @@ export function MapApp() {
           open={uploadOpen}
           onOpenChange={setUploadOpen}
           regions={map.regions}
-          defaultRegionId={selectedId}
+          defaultRegionId={selected?.kind === "region" ? selected.id : null}
           onSubmit={async (items) => {
             await travel.addPhotos(items);
           }}

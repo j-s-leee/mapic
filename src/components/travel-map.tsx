@@ -2,7 +2,13 @@
 
 import { select } from "d3-selection";
 import "d3-transition";
-import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
+import {
+  zoom,
+  zoomIdentity,
+  zoomTransform,
+  type ZoomBehavior,
+  type ZoomTransform,
+} from "d3-zoom";
 import { Minus, Plus, Scan } from "lucide-react";
 import {
   forwardRef,
@@ -13,26 +19,49 @@ import {
   useRef,
   useState,
 } from "react";
-import type { CountryMap, RegionShape } from "@/lib/geo/types";
+import type { Bounds, CountryMap, MapArea } from "@/lib/geo/types";
+import { coverRect, type PhotoCrop } from "@/lib/travel/crop";
 import { Button } from "./ui/button";
 
 export interface TravelMapHandle {
-  focusRegion: (region: RegionShape) => void;
+  focusArea: (area: MapArea) => void;
+  focusBounds: (bounds: Bounds, maxScale?: number) => void;
   reset: () => void;
+}
+
+/** 지도 영역을 채울 사진 */
+export interface AreaFill {
+  url: string;
+  width: number;
+  height: number;
+  crop?: PhotoCrop;
 }
 
 interface TravelMapProps {
   map: CountryMap;
-  /** regionId → 지도에 채울 이미지 URL (VISITED 상태) */
-  fills: Map<string, string>;
+  /** 영역 ID(시/군/구 또는 그룹) → 채울 사진 (VISITED 상태) */
+  fills: Map<string, AreaFill>;
   selectedId: string | null;
-  onSelect: (region: RegionShape | null) => void;
+  onSelect: (area: MapArea | null) => void;
 }
 
 const MAX_ZOOM = 40;
-/** 화면상 배율이 이 값 이상일 때 지역 이름을 표시 */
-const LABEL_MIN_SCREEN_SCALE = 2;
+/**
+ * 화면상 배율이 이 값 이상이면 그룹(서울특별시, 수원시 등)을 구 단위로 나눠 보여주고
+ * 지역 이름을 표시한다.
+ */
+const DETAIL_MIN_SCREEN_SCALE = 2.5;
 const LABEL_FONT_PX = 11;
+
+/**
+ * 지역 이름이 영역 안에 들어갈 만큼 확대됐을 때만 표시해 겹침을 줄인다.
+ * 글자 폭(대략 글자 수 × 글자 크기)이 영역 폭에 들어가는 화면 배율을 미리 계산해 둔다.
+ */
+function labelMinScale(name: string, bounds: Bounds) {
+  const width = bounds[1][0] - bounds[0][0];
+  const textPx = name.length * LABEL_FONT_PX;
+  return Math.max(DETAIL_MIN_SCREEN_SCALE, textPx / (width * 0.9));
+}
 
 /**
  * GeoJSON → SVG path → clipPath 로 대표 사진을 지역 경계 안에 채우는 여행 지도.
@@ -42,58 +71,81 @@ const LABEL_FONT_PX = 11;
  *  - VISITED:   대표 사진으로 채움
  *  - SELECTED:  강조 테두리
  *  - HOVER:     CSS :hover 로 처리 (리렌더 없음)
+ *
+ * 줌 단계 (svg[data-zoom])
+ *  - overview: 그룹은 하나의 영역, 대표 사진 한 장
+ *  - detail:   그룹을 구성 지역으로 나눠 표시
  */
+/** viewBox 를 화면에 맞출 때의 배율 (preserveAspectRatio meet) */
+function fitScale(svg: SVGSVGElement) {
+  const vb = svg.viewBox.baseVal;
+  return Math.min(svg.clientWidth / vb.width, svg.clientHeight / vb.height);
+}
+
 export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
   function TravelMap({ map, fills, selectedId, onSelect }, ref) {
     const svgRef = useRef<SVGSVGElement>(null);
     const viewportRef = useRef<SVGGElement>(null);
     const labelsRef = useRef<SVGGElement>(null);
     const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
-    const [hovered, setHovered] = useState<RegionShape | null>(null);
+    const [hovered, setHovered] = useState<MapArea | null>(null);
 
     useEffect(() => {
       const svg = svgRef.current;
       if (!svg) return;
+
+      const apply = (t: ZoomTransform) => {
+        viewportRef.current?.setAttribute("transform", t.toString());
+        // viewBox → 화면 픽셀 배율까지 반영해 화면 기준으로 판단한다.
+        const screenScale = t.k * fitScale(svg);
+        svg.dataset.zoom =
+          screenScale >= DETAIL_MIN_SCREEN_SCALE ? "detail" : "overview";
+        const labels = labelsRef.current;
+        if (labels) {
+          labels.style.fontSize = `${LABEL_FONT_PX / screenScale}px`;
+          for (const text of labels.children as HTMLCollectionOf<SVGTextElement>) {
+            const visible = screenScale >= Number(text.dataset.minScale);
+            if (visible !== (text.style.display !== "none"))
+              text.style.display = visible ? "" : "none";
+          }
+        }
+      };
+
       const behavior = zoom<SVGSVGElement, unknown>()
         .scaleExtent([1, MAX_ZOOM])
         .translateExtent([
           [0, 0],
           [map.width, map.height],
         ])
-        .on("zoom", (event) => {
-          const t = event.transform;
-          viewportRef.current?.setAttribute("transform", t.toString());
-          const labels = labelsRef.current;
-          if (labels) {
-            // viewBox → 화면 픽셀 배율까지 반영해 글자 크기를 화면 기준으로 고정한다.
-            const fit = Math.min(
-              svg.clientWidth / map.width,
-              svg.clientHeight / map.height,
-            );
-            const screenScale = t.k * fit;
-            labels.style.display =
-              screenScale >= LABEL_MIN_SCREEN_SCALE ? "" : "none";
-            labels.style.fontSize = `${LABEL_FONT_PX / screenScale}px`;
-          }
-        });
+        .on("zoom", (event) => apply(event.transform));
       zoomRef.current = behavior;
       select(svg).call(behavior).on("dblclick.zoom", null);
+      apply(zoomTransform(svg));
+
+      // 패널이 열리고 닫혀 지도 크기가 바뀌어도 줌 단계를 다시 계산한다.
+      const observer = new ResizeObserver(() => apply(zoomTransform(svg)));
+      observer.observe(svg);
       return () => {
+        observer.disconnect();
         select(svg).on(".zoom", null);
       };
     }, [map.width, map.height]);
 
-    const focusRegion = useCallback(
-      (region: RegionShape) => {
+    const focusBounds = useCallback(
+      (bounds: Bounds, maxScale = 16) => {
         const svg = svgRef.current;
         const behavior = zoomRef.current;
         if (!svg || !behavior) return;
-        const [[x0, y0], [x1, y1]] = region.bounds;
+        const [[x0, y0], [x1, y1]] = bounds;
+        // 화면에 실제로 보이는 범위(viewBox 단위) 기준으로 영역이 절반쯤 차도록 확대한다.
+        const fit = fitScale(svg);
+        const visibleWidth = svg.clientWidth / fit;
+        const visibleHeight = svg.clientHeight / fit;
         const scale = Math.max(
           1,
           Math.min(
-            8,
-            0.4 / Math.max((x1 - x0) / map.width, (y1 - y0) / map.height),
+            maxScale,
+            0.5 / Math.max((x1 - x0) / visibleWidth, (y1 - y0) / visibleHeight),
           ),
         );
         const t = zoomIdentity
@@ -103,6 +155,11 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
         select(svg).transition().duration(650).call(behavior.transform, t);
       },
       [map.width, map.height],
+    );
+
+    const focusArea = useCallback(
+      (area: MapArea) => focusBounds(area.bounds),
+      [focusBounds],
     );
 
     const zoomBy = useCallback((factor: number) => {
@@ -119,10 +176,16 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
       select(svg).transition().duration(500).call(behavior.transform, zoomIdentity);
     }, []);
 
-    useImperativeHandle(ref, () => ({ focusRegion, reset }), [focusRegion, reset]);
+    useImperativeHandle(ref, () => ({ focusArea, focusBounds, reset }), [
+      focusArea,
+      focusBounds,
+      reset,
+    ]);
 
     const selected = selectedId
-      ? map.regions.find((r) => r.id === selectedId) ?? null
+      ? (map.regions.find((r) => r.id === selectedId) ??
+        map.groups.find((g) => g.id === selectedId) ??
+        null)
       : null;
 
     return (
@@ -132,6 +195,7 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
           viewBox={`0 0 ${map.width} ${map.height}`}
           preserveAspectRatio="xMidYMid meet"
           className="travel-map h-full w-full touch-none select-none"
+          data-zoom="overview"
           role="img"
           aria-label="여행 지도"
           onClick={(e) => {
@@ -144,8 +208,16 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
             </filter>
           </defs>
           <g ref={viewportRef}>
-            <RegionsLayer
-              regions={map.regions}
+            <AreasLayer
+              className="regions-layer"
+              areas={map.regions}
+              fills={fills}
+              onSelect={onSelect}
+              onHover={setHovered}
+            />
+            <AreasLayer
+              className="groups-layer"
+              areas={map.groups}
               fills={fills}
               onSelect={onSelect}
               onHover={setHovered}
@@ -160,9 +232,15 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
                 filter="url(#selected-shadow)"
               />
             )}
-            <g ref={labelsRef} className="region-labels" style={{ display: "none" }}>
+            <g ref={labelsRef} className="region-labels">
               {map.regions.map((r) => (
-                <text key={r.id} x={r.centroid[0]} y={r.centroid[1]}>
+                <text
+                  key={r.id}
+                  x={r.centroid[0]}
+                  y={r.centroid[1]}
+                  data-min-scale={labelMinScale(r.name, r.bounds)}
+                  style={{ display: "none" }}
+                >
                   {r.name}
                 </text>
               ))}
@@ -173,8 +251,16 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
         <div className="pointer-events-none absolute left-3 top-3 min-h-8">
           {hovered && (
             <div className="rounded-full bg-background/90 px-3 py-1.5 text-sm shadow-sm ring-1 ring-border backdrop-blur">
-              <span className="text-muted-foreground">{hovered.parentName} </span>
+              {hovered.parentName && (
+                <span className="text-muted-foreground">{hovered.parentName} </span>
+              )}
               <span className="font-medium">{hovered.name}</span>
+              {hovered.kind === "group" && (
+                <span className="text-muted-foreground">
+                  {" "}
+                  · {hovered.memberIds.length}개 구
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -195,54 +281,58 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
   },
 );
 
-interface RegionsLayerProps {
-  regions: RegionShape[];
-  fills: Map<string, string>;
-  onSelect: (region: RegionShape) => void;
-  onHover: (region: RegionShape | null) => void;
+interface AreasLayerProps {
+  className: string;
+  areas: MapArea[];
+  fills: Map<string, AreaFill>;
+  onSelect: (area: MapArea) => void;
+  onHover: (area: MapArea | null) => void;
 }
 
-const RegionsLayer = memo(function RegionsLayer({
-  regions,
+const AreasLayer = memo(function AreasLayer({
+  className,
+  areas,
   fills,
   onSelect,
   onHover,
-}: RegionsLayerProps) {
+}: AreasLayerProps) {
   return (
-    <g>
-      {regions.map((r) => {
-        const fill = fills.get(r.id);
-        const [[x0, y0], [x1, y1]] = r.bounds;
-        const clipId = `clip-${r.id}`;
+    <g className={className}>
+      {areas.map((a) => {
+        const fill = fills.get(a.id);
+        const clipId = `clip-${a.id}`;
+        const rect = fill && coverRect(a.bounds, fill.width, fill.height, fill.crop);
         return (
           <g
-            key={r.id}
+            key={a.id}
             className="region"
             data-state={fill ? "visited" : "unvisited"}
-            onClick={() => onSelect(r)}
-            onMouseEnter={() => onHover(r)}
+            data-grouped={a.kind === "region" && a.groupId ? "" : undefined}
+            onClick={() => onSelect(a)}
+            onMouseEnter={() => onHover(a)}
             onMouseLeave={() => onHover(null)}
           >
-            <title>{`${r.parentName ?? ""} ${r.name}`}</title>
-            <path className="region-base" d={r.path} />
-            {fill && (
+            <title>{`${a.parentName ?? ""} ${a.name}`.trim()}</title>
+            <path className="region-base" d={a.path} />
+            {fill && rect && (
               <>
                 <clipPath id={clipId}>
-                  <path d={r.path} />
+                  <path d={a.path} />
                 </clipPath>
+                {/* 비율을 직접 계산해 배치하므로 preserveAspectRatio 는 none */}
                 <image
                   className="region-photo"
-                  href={fill}
-                  x={x0}
-                  y={y0}
-                  width={x1 - x0}
-                  height={y1 - y0}
-                  preserveAspectRatio="xMidYMid slice"
+                  href={fill.url}
+                  x={rect.x}
+                  y={rect.y}
+                  width={rect.width}
+                  height={rect.height}
+                  preserveAspectRatio="none"
                   clipPath={`url(#${clipId})`}
                 />
               </>
             )}
-            <path className="region-outline" d={r.path} />
+            <path className="region-outline" d={a.path} />
           </g>
         );
       })}

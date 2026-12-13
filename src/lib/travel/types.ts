@@ -17,10 +17,17 @@ export interface Photo {
   sample?: boolean;
 }
 
-/** DB 의 region_selections 테이블과 대응 */
+import type { PhotoCrop } from "./crop";
+
+/**
+ * DB 의 region_selections 테이블과 대응.
+ * regionId 는 시/군/구 ID 또는 그룹 ID(예: 서울특별시 KR-11, 수원시 KR-31010)이다.
+ */
 export interface RegionSelection {
   regionId: string;
   photoId: string;
+  /** 지역 안에서 사진이 보이는 위치. 없으면 가운데 */
+  crop?: PhotoCrop;
   updatedAt: string;
 }
 
@@ -44,6 +51,10 @@ export interface TravelRepository {
   /** 이미지 표시용 URL */
   getImageUrl(photoId: string, variant: ImageVariant): Promise<string | null>;
   listSelections(): Promise<RegionSelection[]>;
-  setSelection(regionId: string, photoId: string): Promise<RegionSelection>;
+  setSelection(
+    regionId: string,
+    photoId: string,
+    crop?: PhotoCrop,
+  ): Promise<RegionSelection>;
   clearSelection(regionId: string): Promise<void>;
 }

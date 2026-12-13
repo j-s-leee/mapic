@@ -42,6 +42,40 @@ describe("buildCountryMap", () => {
   });
 });
 
+describe("그룹", () => {
+  const group = (id: string) => map.groups.find((g) => g.id === id);
+
+  it("특별시·광역시의 자치구를 하나로 묶고 군은 제외한다", () => {
+    expect(group("KR-11")?.name).toBe("서울특별시");
+    expect(group("KR-11")?.memberIds).toHaveLength(25);
+    const busan = group("KR-21")!;
+    const gijang = map.regions.find((r) => r.name === "기장군")!;
+    expect(busan.memberIds).not.toContain(gijang.id);
+    expect(gijang.groupId).toBeNull();
+  });
+
+  it("일반구가 있는 시를 묶는다", () => {
+    const suwon = group("KR-31010")!;
+    expect(suwon.name).toBe("수원시");
+    expect(suwon.parentName).toBe("경기도");
+    expect(suwon.memberIds).toHaveLength(4);
+    expect(group("KR-38110")?.memberIds).toHaveLength(5); // 창원시
+  });
+
+  it("그룹 ID 는 지역 ID 와 겹치지 않고 경계를 가진다", () => {
+    const regionIds = new Set(map.regions.map((r) => r.id));
+    for (const g of map.groups) {
+      expect(regionIds.has(g.id)).toBe(false);
+      expect(g.path.startsWith("M")).toBe(true);
+    }
+  });
+
+  it("시/도 영역 17개의 범위를 계산한다", () => {
+    expect(map.level1).toHaveLength(17);
+    expect(map.level1[0].name).toBe("서울특별시");
+  });
+});
+
 describe("locateRegion", () => {
   const cases: [string, number, number, string, string][] = [
     ["서울시청", 126.9779, 37.5663, "서울특별시", "중구"],

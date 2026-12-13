@@ -1,6 +1,6 @@
 import { geoPath, geoTransform } from "d3-geo";
 import type { Feature, FeatureCollection } from "geojson";
-import { feature, mesh } from "topojson-client";
+import { feature, merge, mesh } from "topojson-client";
 import type {
   GeometryCollection,
   GeometryObject,
@@ -9,8 +9,11 @@ import type {
 import type { CountryConfig } from "./countries";
 import {
   regionId,
+  type Bounds,
   type CountryMap,
+  type Level1Area,
   type RegionGeometry,
+  type RegionGroupShape,
   type RegionShape,
 } from "./types";
 
@@ -78,10 +81,16 @@ export function buildCountryMap(
   );
   const path = geoPath(projection);
 
+  const groupInfo = new Map<string, { code: string; name: string; level1Code: string }>();
+
   const regions: RegionShape[] = collection.features.map((f) => {
     const { code, name } = f.properties;
     const level1Code = country.level1CodeOf(code);
+    const group = country.groupOf?.(code, name) ?? null;
+    const groupId = group ? regionId(country.code, group.code) : null;
+    if (group && groupId) groupInfo.set(groupId, { ...group, level1Code });
     return {
+      kind: "region",
       id: regionId(country.code, code),
       countryCode: country.code,
       code,
@@ -93,8 +102,59 @@ export function buildCountryMap(
       path: path(f) ?? "",
       bounds: path.bounds(f),
       centroid: path.centroid(f),
+      groupId,
     };
   });
+
+  // 그룹: 구성 지역의 geometry 를 합쳐 하나의 영역으로 만든다.
+  const geometryById = new Map(
+    object.geometries.map((g) => [
+      regionId(country.code, (g.properties as RegionProperties).code),
+      g,
+    ]),
+  );
+  const groups: RegionGroupShape[] = [...groupInfo].map(([id, info]) => {
+    const members = regions.filter((r) => r.groupId === id);
+    const merged = merge(
+      topology,
+      members.map((m) => geometryById.get(m.id)!) as Parameters<typeof merge>[1],
+    );
+    const isLevel1 = info.code === info.level1Code;
+    return {
+      kind: "group",
+      id,
+      code: info.code,
+      name: info.name,
+      parentName: isLevel1 ? null : (country.level1Names[info.level1Code] ?? null),
+      memberIds: members.map((m) => m.id),
+      path: path(merged) ?? "",
+      bounds: path.bounds(merged),
+      centroid: path.centroid(merged),
+    };
+  });
+
+  const level1Bounds = new Map<string, Bounds>();
+  for (const r of regions) {
+    const key = r.parentId ?? "";
+    const b = level1Bounds.get(key);
+    const [[x0, y0], [x1, y1]] = r.bounds;
+    level1Bounds.set(
+      key,
+      b
+        ? [
+            [Math.min(b[0][0], x0), Math.min(b[0][1], y0)],
+            [Math.max(b[1][0], x1), Math.max(b[1][1], y1)],
+          ]
+        : r.bounds,
+    );
+  }
+  const level1: Level1Area[] = [...level1Bounds]
+    .map(([id, bounds]) => ({
+      id,
+      name: regions.find((r) => r.parentId === id)?.parentName ?? id,
+      bounds,
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
 
   const level1Of = (g: GeometryObject) =>
     country.level1CodeOf((g.properties as RegionProperties | undefined)?.code ?? "");
@@ -107,6 +167,8 @@ export function buildCountryMap(
     width,
     height,
     regions,
+    groups,
+    level1,
     level1Borders,
     outline,
   };

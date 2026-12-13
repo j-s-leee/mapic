@@ -5,6 +5,8 @@ import type { Photo } from "./types";
  * 외부 이미지 서비스에 의존하지 않도록 지역마다 결정적인 풍경 일러스트(SVG)를 생성한다.
  */
 export const SAMPLES_PER_REGION = 6;
+export const SAMPLE_WIDTH = 800;
+export const SAMPLE_HEIGHT = 600;
 const SAMPLE_PREFIX = "sample:";
 
 export function isSamplePhotoId(id: string) {
@@ -44,8 +46,8 @@ function landscapeSvg(seed: string) {
   const rnd = random(hash(seed));
   const [skyTop, skyBottom, sun, far, near, front] =
     PALETTES[Math.floor(rnd() * PALETTES.length)];
-  const W = 800;
-  const H = 600;
+  const W = SAMPLE_WIDTH;
+  const H = SAMPLE_HEIGHT;
   const ridge = (base: number, amp: number, steps: number) => {
     const pts: string[] = [`0,${H}`];
     for (let i = 0; i <= steps; i++) {
@@ -83,8 +85,8 @@ export function samplePhotosFor(regionId: string): Photo[] {
     longitude: null,
     takenAt: null,
     createdAt: new Date(0).toISOString(),
-    width: 800,
-    height: 600,
+    width: SAMPLE_WIDTH,
+    height: SAMPLE_HEIGHT,
     regionSource: "manual",
     camera: null,
     fileName: `sample-${i + 1}.svg`,

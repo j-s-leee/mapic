@@ -1,4 +1,5 @@
 import { createStore, del, get, set, type UseStore } from "idb-keyval";
+import type { PhotoCrop } from "./crop";
 import type {
   ImageVariant,
   NewPhoto,
@@ -93,10 +94,11 @@ export class LocalTravelRepository implements TravelRepository {
     return (await get<RegionSelection[]>(SELECTIONS_KEY, this.meta)) ?? [];
   }
 
-  async setSelection(regionId: string, photoId: string) {
+  async setSelection(regionId: string, photoId: string, crop?: PhotoCrop) {
     const selection: RegionSelection = {
       regionId,
       photoId,
+      ...(crop ? { crop } : {}),
       updatedAt: new Date().toISOString(),
     };
     const rest = (await this.listSelections()).filter(
