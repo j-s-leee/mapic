@@ -75,10 +75,25 @@ src/components/
   crop-editor.tsx                 사진 위치 조정 (드래그, 확대)
   draw/                           다음 여행지 뽑기 (설정, 연출, 결과 카드, 효과음, 거주지)
 src/lib/draw/draw.ts              뽑기 후보·거리 범위·회전 순서
-src/lib/share/                    결과 이미지 그리기(canvas) · 저장 · 공유
   upload-dialog.tsx               사진 등록 (GPS 자동 / 수동 지역 선택)
+src/lib/share/                    결과 이미지 그리기(canvas) · 저장 · 공유
+  theme-colors.ts                 결과 이미지 색을 Astryx 토큰에서 읽기
+src/app/providers.tsx             Astryx <Theme> (stone 테마)
+src/astryx-themes.ts              `npx astryx theme add` 가 만든 테마 목록 (직접 수정하지 않음)
 supabase/migrations/0001_init.sql users · regions · photos · region_selections + RLS
 ```
+
+### UI: Astryx (stone 테마)
+
+화면 UI 는 [Astryx](https://www.npmjs.com/package/@astryxdesign/core) 컴포넌트로 만들고,
+테마는 `@astryxdesign/theme-stone`, 색은 테마 기본값을 그대로 씁니다(별도 브랜드 색 없음).
+
+- 앱 틀: `AppShell` + `TopNav`, 데스크톱 오른쪽 `LayoutPanel`, 모바일 `BottomSheet`
+- 사진 고르기 `SelectableCardGroup`, 지역 검색 `Selector`, 업로드 `FileInput`, 확인 `AlertDialog` 등
+- 스타일은 `src/app/globals.css` 의 레이어 순서(`reset → theme → base → astryx → components → utilities`)로
+  Tailwind 와 함께 쓰며, Tailwind 색 클래스는 Astryx 토큰(`bg-body`, `text-secondary` …)을 씁니다.
+- **예외:** 지도 SVG, 결과 이미지 canvas, 뽑기 슬롯 애니메이션은 좌표·도형을 직접 다루므로 직접 그립니다.
+  대신 색은 모두 Astryx 토큰(CSS 변수)에서 가져와 테마·다크 모드를 따라갑니다.
 
 ### 지도 → 사진 채우기
 

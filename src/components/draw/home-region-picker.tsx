@@ -1,12 +1,18 @@
 "use client";
 
-import { Home, Loader2, LocateFixed, Pencil } from "lucide-react";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { HStack } from "@astryxdesign/core/HStack";
+import { StackItem } from "@astryxdesign/core/Stack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+import { Home, LocateFixed, Pencil, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { locateRegion } from "@/lib/geo/locate";
 import type { RegionShape } from "@/lib/geo/types";
 import type { HomeRegion } from "@/lib/travel/types";
 import { RegionSelect } from "../region-select";
-import { Button } from "../ui/button";
 
 interface HomeRegionPickerProps {
   regions: RegionShape[];
@@ -68,59 +74,74 @@ export function HomeRegionPicker({
 
   if (home && !editing) {
     return (
-      <div className="flex items-center gap-3 rounded-xl bg-muted px-3 py-2.5">
-        <Home className="size-4 shrink-0 text-primary" />
-        <div className="min-w-0 flex-1 text-sm">
-          <span className="text-muted-foreground">우리 집 · </span>
-          <span className="font-medium">
-            {home.parentName} {home.name}
-          </span>
-        </div>
-        <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-          <Pencil /> 변경
-        </Button>
-      </div>
+      <Card variant="muted" padding={3}>
+        <HStack gap={3} vAlign="center">
+          <Icon icon={Home} color="secondary" />
+          <StackItem size="fill">
+            <Text maxLines={1}>
+              <Text color="secondary">우리 집 · </Text>
+              <Text weight="semibold">
+                {home.parentName} {home.name}
+              </Text>
+            </Text>
+          </StackItem>
+          <Button
+            label="변경"
+            variant="ghost"
+            size="sm"
+            icon={<Icon icon={Pencil} />}
+            onClick={() => setEditing(true)}
+          />
+        </HStack>
+      </Card>
     );
   }
 
   return (
-    <div className="space-y-2 rounded-xl border border-border p-3">
-      <p className="flex items-center gap-1.5 text-sm font-medium">
-        <Home className="size-4 text-primary" /> 어디에 사세요?
-      </p>
-      <p className="text-xs text-muted-foreground">
-        사는 곳을 알려주시면 근교·당일치기 거리로 뽑을 수 있어요. 정확한 위치는
-        저장하지 않고, 시/군/구만 이 기기에 저장해요.
-      </p>
-      <div className="flex flex-col gap-2 sm:flex-row">
+    <Card padding={3}>
+      <VStack gap={2}>
+        <HStack gap={1.5} vAlign="center">
+          <Icon icon={Home} />
+          <Text weight="semibold">어디에 사세요?</Text>
+        </HStack>
+        <Text type="supporting" color="secondary">
+          사는 곳을 알려주시면 근교·당일치기 거리로 뽑을 수 있어요. 정확한
+          위치는 저장하지 않고, 시/군/구만 이 기기에 저장해요.
+        </Text>
         <Button
-          variant="outline"
+          label="현재 위치로 찾기"
           size="sm"
+          icon={<Icon icon={LocateFixed} />}
+          isLoading={locating}
           onClick={locate}
-          disabled={locating}
-        >
-          {locating ? <Loader2 className="animate-spin" /> : <LocateFixed />}
-          현재 위치로 찾기
-        </Button>
+        />
         <RegionSelect
           regions={regions}
           value={home?.id ?? ""}
-          onChange={(id) => id && void save(id, "manual")}
+          onChange={(id) => void save(id, "manual")}
+          label="거주지 선택"
           placeholder="직접 선택…"
-          aria-label="거주지 선택"
-          className="sm:flex-1"
+          size="sm"
         />
-      </div>
-      {error && <p className="text-xs text-destructive">{error}</p>}
-      {home && (
-        <button
-          type="button"
-          className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-          onClick={() => setEditing(false)}
-        >
-          취소
-        </button>
-      )}
-    </div>
+        {error && (
+          <HStack gap={1.5} vAlign="center">
+            <Icon icon={TriangleAlert} size="sm" color="warning" />
+            <Text type="supporting" color="secondary">
+              {error}
+            </Text>
+          </HStack>
+        )}
+        {home && (
+          <HStack gap={0} hAlign="end">
+            <Button
+              label="취소"
+              variant="ghost"
+              size="sm"
+              onClick={() => setEditing(false)}
+            />
+          </HStack>
+        )}
+      </VStack>
+    </Card>
   );
 }

@@ -1,15 +1,28 @@
 "use client";
 
-import { Check, Crop, Flag, ImagePlus, MapPin, Trash2, X } from "lucide-react";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { AspectRatio } from "@astryxdesign/core/AspectRatio";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { SelectableCard } from "@astryxdesign/core/SelectableCard";
+import { SelectableCardGroup } from "@astryxdesign/core/SelectableCardGroup";
+import { Tab, TabList } from "@astryxdesign/core/TabList";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+import { Crop, Flag, ImagePlus, MapPin, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { MapArea } from "@/lib/geo/types";
 import type { PhotoCrop } from "@/lib/travel/crop";
 import { samplePhotosFor } from "@/lib/travel/samples";
 import type { Photo, RegionSelection } from "@/lib/travel/types";
 import type { TravelState } from "@/lib/travel/use-travel";
-import { cn } from "@/lib/utils";
 import { CropEditor } from "./crop-editor";
-import { Button } from "./ui/button";
 
 interface RegionPanelProps {
   /** 시/군/구 또는 그룹(서울특별시, 수원시 등) */
@@ -31,7 +44,9 @@ interface RegionPanelProps {
   onClose: () => void;
 }
 
-/** 지역 클릭 시 표시되는 사진 목록 (모바일: bottom sheet, 데스크톱: side panel) */
+type PhotoTab = "mine" | "samples";
+
+/** 지역 클릭 시 표시되는 사진 목록 (모바일: BottomSheet, 데스크톱: 오른쪽 패널) */
 export function RegionPanel({
   area,
   photos,
@@ -48,9 +63,9 @@ export function RegionPanel({
   const [pending, setPending] = useState<string | null>(
     selection?.photoId ?? null,
   );
-  const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [tab, setTab] = useState<"mine" | "samples">(
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [tab, setTab] = useState<PhotoTab>(
     photos.length > 0 ? "mine" : "samples",
   );
 
@@ -66,229 +81,205 @@ export function RegionPanel({
   const dirty = pending !== null && pending !== selection?.photoId;
   const currentUrl = selection ? imageUrl(selection.photoId) : null;
   const currentSize = selection ? photoSize(selection.photoId) : [1, 1];
+  // 직접 올린 사진만 지울 수 있다 (샘플 제외)
+  const deletable =
+    pending !== null && photos.some((p) => p.id === pending && !p.sample);
 
-  const apply = async () => {
-    if (!pending) return;
-    setBusy(true);
-    try {
-      await onApply(pending);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const summary = [
+    area.kind === "group" &&
+      `구 ${visitedMembers} / ${area.memberIds.length} 방문`,
+    `내 사진 ${photos.length}장`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <section
-      className="flex h-full flex-col bg-background"
-      aria-label={`${area.name} 사진`}
-    >
-      <header className="flex items-start justify-between gap-3 border-b border-border px-5 pb-3 pt-4">
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">
+    <VStack height="100%" gap={0}>
+      <HStack
+        gap={3}
+        vAlign="start"
+        paddingInline={4}
+        paddingBlockStart={4}
+        paddingBlockEnd={3}
+      >
+        <VStack gap={0.5} width="100%">
+          <Text type="supporting" color="secondary">
             {area.parentName ?? "대한민국"}
-          </p>
-          <h2 className="truncate text-xl font-semibold tracking-tight">
+          </Text>
+          <Heading level={2} maxLines={1}>
             {area.name}
-          </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            {area.kind === "group" &&
-              `구 ${visitedMembers} / ${area.memberIds.length} 방문 · `}
-            내 사진 {photos.length}장
+          </Heading>
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Text color="secondary">{summary}</Text>
             {selection && (
-              <span className="ml-2 inline-flex items-center gap-1 text-primary">
-                <MapPin className="size-3" /> 방문
-              </span>
+              <Badge label="방문" variant="success" icon={<Icon icon={MapPin} />} />
             )}
             {isChallenge && (
-              <span className="ml-2 inline-flex items-center gap-1 text-primary">
-                <Flag className="size-3" /> 도전 중
-              </span>
+              <Badge label="도전 중" variant="info" icon={<Icon icon={Flag} />} />
             )}
-          </p>
-        </div>
-        <Button variant="ghost" size="icon" aria-label="닫기" onClick={onClose}>
-          <X />
-        </Button>
-      </header>
+          </HStack>
+        </VStack>
+        <IconButton
+          label="닫기"
+          variant="ghost"
+          icon={<Icon icon={X} />}
+          onClick={onClose}
+        />
+      </HStack>
 
       {editing && selection && currentUrl ? (
-        <div className="min-h-0 flex-1 px-5 py-3">
+        <VStack gap={0} height="100%" minHeight={0} paddingInline={4} paddingBlockEnd={4}>
           <CropEditor
             area={area}
             url={currentUrl}
             imageWidth={currentSize[0]}
             imageHeight={currentSize[1]}
             initial={selection.crop}
-            saving={busy}
             onCancel={() => setEditing(false)}
             onSave={async (crop) => {
-              setBusy(true);
-              try {
-                await onApply(selection.photoId, crop);
-                setEditing(false);
-              } finally {
-                setBusy(false);
-              }
+              await onApply(selection.photoId, crop);
+              setEditing(false);
             }}
           />
-        </div>
+        </VStack>
       ) : (
         <>
-          <div className="flex items-center gap-1 px-5 pt-3">
-            <TabButton active={tab === "mine"} onClick={() => setTab("mine")}>
-              내 사진 {photos.length}
-            </TabButton>
-            <TabButton
-              active={tab === "samples"}
-              onClick={() => setTab("samples")}
+          <HStack gap={2} vAlign="center" hAlign="between" paddingInline={4}>
+            <TabList
+              value={tab}
+              onChange={(v) => setTab(v as PhotoTab)}
+              size="sm"
+              edge="outsetStart"
             >
-              샘플 사진
-            </TabButton>
-            <div className="flex-1" />
-            <Button variant="outline" size="sm" onClick={onUpload}>
-              <ImagePlus /> 사진 추가
-            </Button>
-          </div>
+              <Tab value="mine" label={`내 사진 ${photos.length}`} />
+              <Tab value="samples" label="샘플 사진" />
+            </TabList>
+            <Button
+              label="사진 추가"
+              size="sm"
+              variant="ghost"
+              icon={<Icon icon={ImagePlus} />}
+              onClick={onUpload}
+            />
+          </HStack>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+          <VStack
+            gap={3}
+            padding={4}
+            isScrollable
+            height="100%"
+            minHeight={0}
+          >
             {area.kind === "group" && !selection && (
-              <p className="mb-3 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-                줌 아웃 했을 때 {area.name} 전체에 보일 사진을 고르세요.
-                지정하지 않으면 가장 최근에 지정한 구의 사진이 보입니다.
-              </p>
+              <Banner
+                status="info"
+                title={`줌 아웃 했을 때 ${area.name} 전체에 보일 사진을 고르세요`}
+                description="지정하지 않으면 가장 최근에 지정한 구의 사진이 보입니다."
+              />
             )}
             {tab === "mine" && photos.length === 0 ? (
-              <div className="flex h-full min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border p-6 text-center">
-                <p className="text-sm text-muted-foreground">
-                  아직 {area.name}에서 찍은 사진이 없어요.
-                </p>
-                <Button size="sm" onClick={onUpload}>
-                  <ImagePlus /> 사진 업로드
-                </Button>
-              </div>
+              <EmptyState
+                isCompact
+                icon={<Icon icon={ImagePlus} size="lg" />}
+                title="아직 사진이 없어요"
+                description={`${area.name}에서 찍은 사진을 올리면 여기서 고를 수 있어요.`}
+                actions={
+                  <Button
+                    label="사진 업로드"
+                    variant="primary"
+                    icon={<Icon icon={ImagePlus} />}
+                    onClick={onUpload}
+                  />
+                }
+              />
             ) : (
-              <ul className="grid grid-cols-3 gap-2">
+              <SelectableCardGroup
+                label="대표 사진 고르기"
+                isLabelHidden
+                value={pending}
+                onChange={(v: string) => setPending(v)}
+                controlClassName="grid! grid-cols-3 gap-2"
+              >
                 {visible.map((p) => {
                   const url = imageUrl(p.id);
-                  const isPending = pending === p.id;
                   const isCurrent = selection?.photoId === p.id;
                   return (
-                    <li key={p.id} className="group relative">
-                      <button
-                        type="button"
-                        onClick={() => setPending(p.id)}
-                        onDoubleClick={() => void onApply(p.id)}
-                        className={cn(
-                          "relative block aspect-square w-full overflow-hidden rounded-lg bg-muted outline-none ring-offset-2 ring-offset-background transition focus-visible:ring-2 focus-visible:ring-ring",
-                          isPending && "ring-[3px] ring-primary",
+                    <SelectableCard
+                      key={p.id}
+                      value={p.id}
+                      padding={0}
+                      label={`${p.fileName}${isCurrent ? " (대표 사진)" : ""}`}
+                    >
+                      <AspectRatio ratio={1} fit="cover">
+                        {url ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- 기기에 저장된 blob/data 이미지
+                          <img src={url} alt="" draggable={false} />
+                        ) : (
+                          <span />
                         )}
-                        aria-pressed={isPending}
-                        aria-label={`${p.fileName}${isCurrent ? " (대표 사진)" : ""}`}
-                      >
-                        {url && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={url}
-                            alt=""
-                            className="h-full w-full object-cover transition group-hover:scale-[1.03]"
-                            draggable={false}
-                          />
-                        )}
-                        {isPending && (
-                          <span className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-primary text-primary-foreground shadow">
-                            <Check className="size-4" />
-                          </span>
-                        )}
-                        {isCurrent && (
-                          <span className="absolute bottom-1.5 left-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white">
-                            대표
-                          </span>
-                        )}
-                      </button>
-                      {!p.sample && (
-                        <button
-                          type="button"
-                          className="absolute bottom-1.5 right-1.5 hidden rounded-full bg-black/60 p-1 text-white hover:bg-destructive group-hover:block focus-visible:block"
-                          aria-label="사진 삭제"
-                          onClick={() => {
-                            if (confirm("이 사진을 삭제할까요?"))
-                              void deletePhoto(p.id);
-                          }}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
+                      </AspectRatio>
+                      {isCurrent && (
+                        <span className="absolute bottom-1.5 left-1.5">
+                          <Badge label="대표" variant="neutral" />
+                        </span>
                       )}
-                    </li>
+                    </SelectableCard>
                   );
                 })}
-              </ul>
+              </SelectableCardGroup>
             )}
-          </div>
+          </VStack>
 
-          <footer className="flex gap-2 border-t border-border px-5 py-3">
+          <HStack gap={2} padding={4} vAlign="center">
+            {deletable && (
+              <IconButton
+                label="선택한 사진 삭제"
+                tooltip="선택한 사진 삭제"
+                variant="ghost"
+                icon={<Icon icon={Trash2} />}
+                onClick={() => setConfirmDelete(true)}
+              />
+            )}
             {selection && (
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await onClear();
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                해제
-              </Button>
+              <Button label="해제" clickAction={onClear} />
             )}
             {selection && !dirty && (
               <Button
-                variant="outline"
-                className="flex-1"
-                disabled={busy || !currentUrl}
+                label="위치 조정"
+                width="100%"
+                icon={<Icon icon={Crop} />}
+                isDisabled={!currentUrl}
                 onClick={() => setEditing(true)}
-              >
-                <Crop /> 위치 조정
-              </Button>
+              />
             )}
             {(dirty || !selection) && (
               <Button
-                className="flex-1"
-                disabled={!dirty || busy}
-                onClick={apply}
-              >
-                지도에 적용
-              </Button>
+                label="지도에 적용"
+                variant="primary"
+                width="100%"
+                isDisabled={!dirty}
+                clickAction={async () => {
+                  if (pending) await onApply(pending);
+                }}
+              />
             )}
-          </footer>
+          </HStack>
         </>
       )}
-    </section>
-  );
-}
 
-function TabButton({
-  active,
-  children,
-  onClick,
-}: {
-  active: boolean;
-  children: React.ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "rounded-full px-3 py-1.5 text-sm transition-colors",
-        active
-          ? "bg-foreground text-background"
-          : "text-muted-foreground hover:bg-muted",
-      )}
-    >
-      {children}
-    </button>
+      <AlertDialog
+        isOpen={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title="이 사진을 삭제할까요?"
+        description="이 기기에서 사진이 지워지고, 대표 사진이었다면 지도에서도 빠져요."
+        actionLabel="삭제"
+        cancelLabel="취소"
+        onAction={async () => {
+          if (pending) await deletePhoto(pending);
+          setPending(selection?.photoId === pending ? null : (selection?.photoId ?? null));
+          setConfirmDelete(false);
+        }}
+      />
+    </VStack>
   );
 }

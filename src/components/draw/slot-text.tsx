@@ -1,5 +1,6 @@
 "use client";
 
+import { Heading } from "@astryxdesign/core/Heading";
 import type { CSSProperties } from "react";
 
 const POOL =
@@ -19,16 +20,11 @@ function hash(text: string) {
  * 슬롯 머신처럼 글자마다 릴이 굴러가다 왼쪽부터 차례로 멈춘다.
  * 릴 내용은 텍스트로부터 결정적으로 만들어 렌더가 순수하게 유지된다.
  */
-export function SlotText({
-  text,
-  className,
-}: {
-  text: string;
-  className?: string;
-}) {
+export function SlotText({ text }: { text: string }) {
   const seed = hash(text);
   return (
-    <span className={className} aria-label={text}>
+    <Heading level={2} type="display-3">
+      <span className="sr-only">{text}</span>
       {[...text].map((ch, i) => {
         if (ch === " ") return <span key={i}>&nbsp;</span>;
         const reel = Array.from(
@@ -51,6 +47,6 @@ export function SlotText({
           </span>
         );
       })}
-    </span>
+    </Heading>
   );
 }

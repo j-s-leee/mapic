@@ -1,5 +1,16 @@
 "use client";
 
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { SelectableCard } from "@astryxdesign/core/SelectableCard";
+import { SelectableCardGroup } from "@astryxdesign/core/SelectableCardGroup";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import {
   Dices,
   Flag,
@@ -27,16 +38,7 @@ import {
 } from "@/lib/draw/draw";
 import type { CountryMap, RegionShape } from "@/lib/geo/types";
 import type { TravelProfile } from "@/lib/travel/types";
-import { cn } from "@/lib/utils";
 import type { AreaFill, TravelMapHandle } from "../travel-map";
-import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
 import { HomeRegionPicker } from "./home-region-picker";
 import { ShareDialog } from "./share-dialog";
 import { SlotText } from "./slot-text";
@@ -195,25 +197,29 @@ export function DestinationDraw({
   return (
     <>
       {!busy && (
-        <Button
-          className="absolute bottom-5 left-1/2 z-10 h-12 -translate-x-1/2 rounded-full px-6 text-base shadow-lg shadow-primary/30"
-          onClick={() => setPhase({ name: "setup" })}
-        >
-          <Dices className="size-5!" /> 다음 여행지 뽑기
-        </Button>
+        <FloatingSlot placement="bottom">
+          <Button
+            label="다음 여행지 뽑기"
+            variant="primary"
+            size="lg"
+            elevation="high"
+            icon={<Icon icon={Dices} />}
+            onClick={() => setPhase({ name: "setup" })}
+          />
+        </FloatingSlot>
       )}
 
       <Dialog
-        open={phase.name === "setup"}
+        isOpen={phase.name === "setup"}
         onOpenChange={(open) => !open && setPhase({ name: "idle" })}
+        width={480}
       >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>다음 여행지 뽑기</DialogTitle>
-            <DialogDescription>
-              아직 사진으로 채우지 않은 빈칸 중 한 곳을 골라드려요.
-            </DialogDescription>
-          </DialogHeader>
+        <VStack gap={4}>
+          <DialogHeader
+            title="다음 여행지 뽑기"
+            subtitle="아직 사진으로 채우지 않은 빈칸 중 한 곳을 골라드려요."
+            onOpenChange={(open) => !open && setPhase({ name: "idle" })}
+          />
 
           <HomeRegionPicker
             regions={map.regions}
@@ -221,97 +227,97 @@ export function DestinationDraw({
             onChange={(next) => onUpdateProfile({ home: next })}
           />
 
-          <div className="space-y-2">
-            <p className="text-sm font-medium">어디까지 갈까요?</p>
-            <div
-              className="grid grid-cols-3 gap-2"
-              role="radiogroup"
-              aria-label="거리 범위"
-            >
-              {DRAW_RANGES.map((r) => {
-                const disabled = !home && r.maxKm !== null;
-                const active = effectiveRange === r.id;
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    disabled={disabled}
-                    onClick={() => setRange(r.id)}
-                    className={cn(
-                      "rounded-xl border px-2 py-2.5 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                      active
-                        ? "border-primary bg-primary/10 text-foreground"
-                        : "border-border hover:bg-muted",
-                    )}
-                  >
-                    <span className="block text-sm font-semibold">
-                      {r.label}
-                    </span>
-                    <span className="block text-[11px] text-muted-foreground">
+          <SelectableCardGroup
+            label="어디까지 갈까요?"
+            description="거리는 지역 중심 사이의 직선거리 기준이에요."
+            value={effectiveRange}
+            onChange={(v: string) => setRange(v as DrawRangeId)}
+            controlClassName="grid! grid-cols-3 gap-2"
+          >
+            {DRAW_RANGES.map((r) => {
+              const disabled = !home && r.maxKm !== null;
+              return (
+                <SelectableCard
+                  key={r.id}
+                  value={r.id}
+                  label={r.label}
+                  isDisabled={disabled}
+                  padding={3}
+                >
+                  <VStack gap={0.5}>
+                    <Text weight="semibold">{r.label}</Text>
+                    <Text type="supporting" color="secondary">
                       {r.description}
-                    </span>
-                    <span className="mt-1 block text-[11px] tabular-nums text-primary">
+                    </Text>
+                    <Text type="supporting" color="accent" hasTabularNumbers>
                       {disabled
                         ? "거주지 필요"
                         : `빈칸 ${candidatesByRange[r.id].length}곳`}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              거리는 지역 중심 사이의 직선거리 기준이에요.
-            </p>
-          </div>
+                    </Text>
+                  </VStack>
+                </SelectableCard>
+              );
+            })}
+          </SelectableCardGroup>
 
           {challenge && !visitedIds.has(challenge.id) && (
-            <p className="flex items-center gap-1.5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-              <Flag className="size-3.5 text-primary" />
-              지금 도전 중: {challenge.parentName} {challenge.name} · 새로 뽑아
-              정하면 바뀌어요
-            </p>
+            <Card variant="muted" padding={2}>
+              <HStack gap={1.5} vAlign="center">
+                <Icon icon={Flag} size="sm" color="secondary" />
+                <Text type="supporting" color="secondary">
+                  지금 도전 중: {challenge.parentName} {challenge.name} · 새로
+                  뽑아 정하면 바뀌어요
+                </Text>
+              </HStack>
+            </Card>
           )}
 
-          <div className="flex items-center gap-2">
-            <Button
+          <HStack gap={2} vAlign="center">
+            <IconButton
+              label={sound.muted ? "효과음 켜기" : "효과음 끄기"}
+              tooltip={sound.muted ? "효과음 켜기" : "효과음 끄기"}
               variant="ghost"
-              size="icon"
-              aria-label={sound.muted ? "효과음 켜기" : "효과음 끄기"}
+              icon={<Icon icon={sound.muted ? VolumeX : Volume2} />}
               onClick={() => sound.setMuted(!sound.muted)}
-            >
-              {sound.muted ? <VolumeX /> : <Volume2 />}
-            </Button>
+            />
             <Button
-              className="h-11 flex-1 text-base"
-              disabled={candidates.length === 0}
+              label={
+                candidates.length === 0
+                  ? "이 범위의 빈칸을 모두 채웠어요!"
+                  : `빈칸 ${candidates.length}곳 중 뽑기`
+              }
+              variant="primary"
+              size="lg"
+              width="100%"
+              icon={<Icon icon={Dices} />}
+              isDisabled={candidates.length === 0}
               onClick={start}
-            >
-              <Dices className="size-5!" />
-              {candidates.length === 0
-                ? "이 범위의 빈칸을 모두 채웠어요!"
-                : `빈칸 ${candidates.length}곳 중 뽑기`}
-            </Button>
-          </div>
-        </DialogContent>
+            />
+          </HStack>
+        </VStack>
       </Dialog>
 
       {phase.name === "spinning" && (
-        <div className="absolute inset-x-0 top-3 z-10 mx-auto flex w-fit items-center gap-3 rounded-full bg-background/95 py-1.5 pl-4 pr-1.5 text-sm shadow-lg ring-1 ring-border backdrop-blur">
-          <Dices className="size-4 animate-spin text-primary [animation-duration:1.2s]" />
-          <span>
-            빈칸 <b className="tabular-nums">{phase.candidates.length}</b>곳
-            중에서 고르는 중…
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => land(phase.candidates, phase.target)}
-          >
-            건너뛰기
-          </Button>
-        </div>
+        <FloatingSlot placement="top">
+          <Card padding={2} elevation="med">
+            <HStack gap={3} vAlign="center" paddingInlineStart={2}>
+              <Spinner size="sm" aria-label="뽑는 중" />
+              <Text>
+                빈칸{" "}
+                <Text weight="semibold" hasTabularNumbers>
+                  {phase.candidates.length}
+                </Text>
+                곳 중에서 고르는 중…
+              </Text>
+              <Button
+                label="건너뛰기"
+                variant="ghost"
+                size="sm"
+                onClick={() => land(phase.candidates, phase.target)}
+              />
+            </HStack>
+          </Card>
+        </FloatingSlot>
       )}
 
       {phase.name === "result" && (
@@ -320,7 +326,7 @@ export function DestinationDraw({
           home={home}
           rangeLabel={DRAW_RANGES.find((r) => r.id === effectiveRange)!.label}
           rerollsLeft={phase.candidates.length > 1 ? rerollsLeft : 0}
-          onAccept={() => void accept(phase.target)}
+          onAccept={() => accept(phase.target)}
           onShare={() => setSharing(true)}
           onReroll={() => {
             setRerollsLeft((n) => n - 1);
@@ -354,6 +360,25 @@ export function DestinationDraw({
   );
 }
 
+/** 지도 위에 띄우는 자리 (Astryx 에 지도 오버레이 배치 컴포넌트가 없어 직접 둔다) */
+function FloatingSlot({
+  placement,
+  children,
+}: {
+  placement: "top" | "bottom";
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`pointer-events-none absolute inset-x-3 z-10 flex justify-center ${
+        placement === "top" ? "top-3" : "bottom-5"
+      } [&>*]:pointer-events-auto`}
+    >
+      {children}
+    </div>
+  );
+}
+
 function ResultCard({
   target,
   home,
@@ -368,7 +393,7 @@ function ResultCard({
   home: RegionShape | null;
   rangeLabel: string;
   rerollsLeft: number;
-  onAccept: () => void;
+  onAccept: () => Promise<void>;
   onShare: () => void;
   onReroll: () => void;
   onClose: () => void;
@@ -379,51 +404,58 @@ function ResultCard({
       key={target.id}
       role="dialog"
       aria-label="뽑기 결과"
-      className="draw-card-enter absolute inset-x-3 bottom-4 z-10 mx-auto max-w-sm rounded-2xl border border-border bg-background p-5 shadow-2xl"
+      className="draw-card-enter pointer-events-auto absolute inset-x-3 bottom-4 z-10 mx-auto max-w-sm"
     >
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label="닫기"
-        className="absolute right-3 top-3 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-      >
-        <X className="size-4" />
-      </button>
-      <p className="text-xs font-medium text-primary">
-        다음 여행지 · {rangeLabel}
-      </p>
-      <p className="mt-2 text-sm text-muted-foreground">{target.parentName}</p>
-      <SlotText
-        text={target.name}
-        className="block text-3xl font-bold tracking-tight"
-      />
-      <p className="mt-1 text-sm text-muted-foreground">
-        {km !== null ? `집에서 직선 약 ${km}km · ` : ""}아직 사진으로 채우지
-        않은 곳
-      </p>
-      <div className="mt-4 flex gap-2">
-        <Button
-          variant="outline"
-          disabled={rerollsLeft <= 0}
-          onClick={onReroll}
-          title={rerollsLeft <= 0 ? "다시 뽑기를 모두 썼어요" : undefined}
-        >
-          <RotateCcw /> 다시 뽑기 {rerollsLeft > 0 ? `(${rerollsLeft})` : ""}
-        </Button>
-        <Button
-          variant="outline"
-          size="icon"
-          className="shrink-0"
-          aria-label="결과 이미지 공유"
-          title="결과 이미지 저장·공유"
-          onClick={onShare}
-        >
-          <Share2 />
-        </Button>
-        <Button className="flex-1" onClick={onAccept}>
-          <Flag /> 여기로 갈래요
-        </Button>
-      </div>
+      <Card elevation="high" padding={5}>
+        <VStack gap={4}>
+          <HStack gap={2} vAlign="start">
+            <VStack gap={1} width="100%">
+              <Text type="label" color="accent">
+                다음 여행지 · {rangeLabel}
+              </Text>
+              <Text color="secondary">{target.parentName}</Text>
+              <SlotText text={target.name} />
+              <Text type="supporting" color="secondary">
+                {km !== null ? `집에서 직선 약 ${km}km · ` : ""}아직 사진으로
+                채우지 않은 곳
+              </Text>
+            </VStack>
+            <IconButton
+              label="닫기"
+              variant="ghost"
+              size="sm"
+              icon={<Icon icon={X} />}
+              onClick={onClose}
+            />
+          </HStack>
+          <VStack gap={2}>
+            <Button
+              label="여기로 갈래요"
+              variant="primary"
+              size="lg"
+              width="100%"
+              icon={<Icon icon={Flag} />}
+              clickAction={onAccept}
+            />
+            <HStack gap={2}>
+              <Button
+                label={`다시 뽑기${rerollsLeft > 0 ? ` (${rerollsLeft})` : ""}`}
+                width="100%"
+                icon={<Icon icon={RotateCcw} />}
+                isDisabled={rerollsLeft <= 0}
+                tooltip={rerollsLeft <= 0 ? "다시 뽑기를 모두 썼어요" : undefined}
+                onClick={onReroll}
+              />
+              <Button
+                label="이미지 공유"
+                width="100%"
+                icon={<Icon icon={Share2} />}
+                onClick={onShare}
+              />
+            </HStack>
+          </VStack>
+        </VStack>
+      </Card>
     </div>
   );
 }

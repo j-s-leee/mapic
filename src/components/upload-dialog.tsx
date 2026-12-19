@@ -1,21 +1,23 @@
 "use client";
 
-import { ImagePlus, Loader2, LocateFixed, MapPinOff, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { FileInput } from "@astryxdesign/core/FileInput";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { Text } from "@astryxdesign/core/Text";
+import { Thumbnail } from "@astryxdesign/core/Thumbnail";
+import { VStack } from "@astryxdesign/core/VStack";
+import { ImagePlus, LocateFixed, MapPinOff, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { locateRegion } from "@/lib/geo/locate";
 import type { RegionShape } from "@/lib/geo/types";
 import { processPhoto, type ProcessedPhoto } from "@/lib/photos/process";
 import type { NewPhoto } from "@/lib/travel/types";
 import { uuid } from "@/lib/uuid";
 import { RegionSelect } from "./region-select";
-import { Button } from "./ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog";
 
 interface Draft {
   key: string;
@@ -45,8 +47,6 @@ export function UploadDialog({
   onSubmit,
 }: UploadDialogProps) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [saving, setSaving] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const regionById = useMemo(
     () => new Map(regions.map((r) => [r.id, r])),
@@ -62,8 +62,8 @@ export function UploadDialog({
     });
   }, [open]);
 
-  const addFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
+  const addFiles = async (files: File[]) => {
+    if (!files.length) return;
     const incoming = [...files].map<Draft>((f) => ({
       key: uuid(),
       fileName: f.name,
@@ -125,12 +125,10 @@ export function UploadDialog({
   const ready = drafts.filter((d) => d.status === "ready");
   const processing = drafts.some((d) => d.status === "processing");
   const missingRegion = ready.some((d) => !d.regionId);
-  const canSubmit = ready.length > 0 && !processing && !missingRegion && !saving;
+  const canSubmit = ready.length > 0 && !processing && !missingRegion;
 
   const submit = async () => {
-    setSaving(true);
-    try {
-      await onSubmit(
+    await onSubmit(
         ready.map((d) => {
           const p = d.processed!;
           return {
@@ -149,126 +147,128 @@ export function UploadDialog({
             },
           };
         }),
-      );
-      onOpenChange(false);
-    } finally {
-      setSaving(false);
-    }
+    );
+    onOpenChange(false);
   };
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>사진 등록</DialogTitle>
-          <DialogDescription>
-            GPS 정보가 있는 사진은 지역이 자동으로 지정됩니다. GPS 가 없으면 지역을
-            직접 선택하세요.
-          </DialogDescription>
-        </DialogHeader>
+  const picker = (
+    <FileInput
+      label="사진 선택"
+      isLabelHidden
+      mode={drafts.length === 0 ? "dropzone" : "input"}
+      accept="image/*"
+      isMultiple
+      value={null}
+      placeholder={
+        drafts.length === 0 ? "클릭하거나 사진을 끌어다 놓으세요" : "사진 더 추가"
+      }
+      onChange={(files) => {
+        if (!files) return;
+        void addFiles(Array.isArray(files) ? files : [files]);
+      }}
+    />
+  );
 
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            void addFiles(e.target.files);
-            e.target.value = "";
-          }}
+  return (
+    <Dialog isOpen={open} onOpenChange={onOpenChange} width={560} purpose="form">
+      <VStack gap={4}>
+        <DialogHeader
+          title="사진 등록"
+          subtitle="GPS 정보가 있는 사진은 지역이 자동으로 지정돼요. GPS 가 없으면 지역을 직접 선택하세요."
+          onOpenChange={onOpenChange}
         />
 
-        {drafts.length === 0 ? (
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              void addFiles(e.dataTransfer.files);
-            }}
-            className="flex min-h-48 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
-          >
-            <ImagePlus className="size-8" />
-            <span className="text-sm">클릭하거나 사진을 끌어다 놓으세요</span>
-          </button>
-        ) : (
-          <ul className="-mx-2 flex min-h-0 flex-col gap-2 overflow-y-auto px-2">
+        {drafts.length > 0 && (
+          <List hasDividers edge="flush">
             {drafts.map((d) => {
               const region = regionById.get(d.regionId);
               return (
-                <li
+                <ListItem
                   key={d.key}
-                  className="flex items-center gap-3 rounded-xl border border-border p-2"
-                >
-                  <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted">
-                    {d.previewUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={d.previewUrl} alt="" className="h-full w-full object-cover" />
-                    ) : d.status === "processing" ? (
-                      <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                    ) : null}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="truncate text-sm font-medium">{d.fileName}</p>
-                    {d.status === "error" ? (
-                      <p className="text-xs text-destructive">{d.error}</p>
-                    ) : d.status === "processing" ? (
-                      <p className="text-xs text-muted-foreground">EXIF 분석 중…</p>
-                    ) : d.regionSource === "gps" ? (
-                      <p className="flex items-center gap-1 text-xs text-primary">
-                        <LocateFixed className="size-3" /> GPS 로 자동 지정:{" "}
-                        {region?.parentName} {region?.name}
-                      </p>
-                    ) : (
-                      <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <MapPinOff className="size-3" /> GPS 없음 · 지역을 선택하세요
-                      </p>
-                    )}
-                    {d.status === "ready" && (
-                      <RegionSelect
-                        regions={regions}
-                        value={d.regionId}
-                        onChange={(regionId) =>
-                          setDrafts((prev) =>
-                            prev.map((x) =>
-                              x.key === d.key
-                                ? { ...x, regionId, regionSource: "manual" }
-                                : x,
-                            ),
-                          )
-                        }
-                      />
-                    )}
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="목록에서 제거"
-                    onClick={() => remove(d.key)}
-                  >
-                    <X />
-                  </Button>
-                </li>
+                  align="start"
+                  startContent={
+                    <Thumbnail
+                      src={d.previewUrl}
+                      alt=""
+                      label={d.fileName}
+                      isLoading={d.status === "processing"}
+                    />
+                  }
+                  label={d.fileName}
+                  description={
+                    <VStack gap={1.5}>
+                      {d.status === "error" ? (
+                        <HStack gap={1} vAlign="center">
+                          <Icon icon={MapPinOff} size="xsm" color="error" />
+                          <Text type="supporting" color="secondary">
+                            {d.error}
+                          </Text>
+                        </HStack>
+                      ) : d.status === "processing" ? (
+                        <Text type="supporting" color="secondary">
+                          EXIF 분석 중…
+                        </Text>
+                      ) : d.regionSource === "gps" ? (
+                        <HStack gap={1} vAlign="center">
+                          <Icon icon={LocateFixed} size="xsm" color="accent" />
+                          <Text type="supporting" color="accent">
+                            GPS 로 자동 지정: {region?.parentName} {region?.name}
+                          </Text>
+                        </HStack>
+                      ) : (
+                        <HStack gap={1} vAlign="center">
+                          <Icon icon={MapPinOff} size="xsm" color="secondary" />
+                          <Text type="supporting" color="secondary">
+                            GPS 없음 · 지역을 선택하세요
+                          </Text>
+                        </HStack>
+                      )}
+                      {d.status === "ready" && (
+                        <RegionSelect
+                          regions={regions}
+                          value={d.regionId}
+                          size="sm"
+                          onChange={(regionId) =>
+                            setDrafts((prev) =>
+                              prev.map((x) =>
+                                x.key === d.key
+                                  ? { ...x, regionId, regionSource: "manual" }
+                                  : x,
+                              ),
+                            )
+                          }
+                        />
+                      )}
+                    </VStack>
+                  }
+                  endContent={
+                    <IconButton
+                      label="목록에서 제거"
+                      variant="ghost"
+                      size="sm"
+                      icon={<Icon icon={X} />}
+                      onClick={() => remove(d.key)}
+                    />
+                  }
+                />
               );
             })}
-          </ul>
+          </List>
         )}
 
-        <div className="flex items-center gap-2">
-          {drafts.length > 0 && (
-            <Button variant="outline" onClick={() => inputRef.current?.click()}>
-              <ImagePlus /> 더 추가
-            </Button>
-          )}
-          <div className="flex-1" />
-          <Button disabled={!canSubmit} onClick={submit}>
-            {saving && <Loader2 className="animate-spin" />}
-            {ready.length > 0 ? `${ready.length}장 등록` : "등록"}
-          </Button>
-        </div>
-      </DialogContent>
+        {picker}
+
+        <HStack gap={2} hAlign="end">
+          <Button label="취소" onClick={() => onOpenChange(false)} />
+          <Button
+            label={ready.length > 0 ? `${ready.length}장 등록` : "등록"}
+            variant="primary"
+            icon={<Icon icon={ImagePlus} />}
+            isDisabled={!canSubmit}
+            clickAction={submit}
+          />
+        </HStack>
+      </VStack>
     </Dialog>
   );
 }

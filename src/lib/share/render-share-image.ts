@@ -2,6 +2,7 @@ import type { AreaFill } from "@/components/travel-map";
 import type { CountryMap, MapArea, RegionShape } from "@/lib/geo/types";
 import { coverRect } from "@/lib/travel/crop";
 import { fitFontSize, fitInto, type Box } from "./layout";
+import { readShareColors, withAlpha, type ShareColors } from "./theme-colors";
 
 export type ShareFormat = "feed" | "story";
 
@@ -56,21 +57,11 @@ export interface ShareImageInput {
 }
 
 /**
- * 공유용 이미지는 화면 테마와 상관없이 항상 같은 밝은 색으로 만든다.
- * (globals.css 의 라이트 팔레트와 같다)
+ * 공유 이미지의 색. 렌더할 때마다 현재 Astryx 테마 토큰(라이트 모드)에서 읽는다.
+ * 지역 경계선과 확대 원 배경은 페이지 배경색을 쓴다.
  */
-const C = {
-  background: "#fffdf9",
-  foreground: "#1f1b16",
-  muted: "#7a7065",
-  border: "#e7e0d5",
-  primary: "#e2572f",
-  unvisited: "#e6ddcf",
-  candidate: "#f3d9c8",
-  regionStroke: "#fffdf9",
-  sea: "#f4efe6",
-  level1Stroke: "#a8998a",
-};
+type Palette = ShareColors & { regionStroke: string; sea: string };
+let C = {} as Palette;
 
 /** 뽑기 결과를 공유용 PNG 이미지로 그린다. 모든 작업은 브라우저 안에서 끝난다. */
 export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
@@ -82,16 +73,19 @@ export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("이미지를 만들 수 없는 브라우저예요");
 
+  const colors = readShareColors();
+  C = { ...colors, regionStroke: colors.background, sea: colors.background };
   const images = await loadImages(input.fills);
   if (document.fonts?.ready) await document.fonts.ready;
-  const font = fontFamily();
+  const font = fontFamily("--font-family-body");
+  const headingFont = fontFamily("--font-family-heading");
 
   ctx.fillStyle = C.background;
   ctx.fillRect(0, 0, width, height);
 
   drawMap(ctx, input, images, layout);
-  drawHeader(ctx, input, font, layout);
-  drawFooter(ctx, input, font, layout);
+  drawHeader(ctx, input, font, headingFont, layout);
+  drawFooter(ctx, input, font, headingFont, layout);
 
   return new Promise((resolve, reject) =>
     canvas.toBlob(
@@ -102,8 +96,13 @@ export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
   );
 }
 
-function fontFamily() {
-  const family = getComputedStyle(document.body).fontFamily;
+/** 테마의 글꼴. 한글은 각 글꼴 목록 뒤의 시스템 글꼴로 그려진다. */
+function fontFamily(token: string) {
+  const host =
+    document.querySelector<HTMLElement>("[data-astryx-theme]") ?? document.body;
+  const family =
+    getComputedStyle(host).getPropertyValue(token).trim() ||
+    getComputedStyle(host).fontFamily;
   return family || "sans-serif";
 }
 
@@ -194,7 +193,7 @@ function drawMapLayer(
 
   // 뽑힌 지역
   const targetPath = new Path2D(target.path);
-  ctx.fillStyle = C.primary;
+  ctx.fillStyle = C.accent;
   ctx.fill(targetPath);
   ctx.strokeStyle = C.background;
   ctx.lineWidth = px(2);
@@ -231,7 +230,7 @@ function drawMap(
   // 지역과 확대 원을 잇는 선
   const angle = Math.atan2(ty - inset.y, tx - inset.x);
   ctx.save();
-  ctx.strokeStyle = withAlpha(C.primary, 0.7);
+  ctx.strokeStyle = withAlpha(C.accent, 0.7);
   ctx.lineWidth = 3;
   ctx.setLineDash([2, 8]);
   ctx.lineCap = "round";
@@ -245,7 +244,7 @@ function drawMap(
   ctx.restore();
 
   ctx.save();
-  ctx.shadowColor = "rgba(31, 27, 22, 0.22)";
+  ctx.shadowColor = C.shadow;
   ctx.shadowBlur = 28;
   ctx.shadowOffsetY = 8;
   ctx.beginPath();
@@ -269,7 +268,7 @@ function drawMap(
   ctx.strokeStyle = C.background;
   ctx.lineWidth = 8;
   ctx.stroke();
-  ctx.strokeStyle = C.primary;
+  ctx.strokeStyle = C.accent;
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.restore();
@@ -299,12 +298,12 @@ function drawRings(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ] as const) {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = withAlpha(C.primary, alpha);
+    ctx.fillStyle = withAlpha(C.accent, alpha);
     ctx.fill();
   }
   ctx.beginPath();
   ctx.arc(x, y, 6, 0, Math.PI * 2);
-  ctx.fillStyle = C.primary;
+  ctx.fillStyle = C.accent;
   ctx.fill();
   ctx.strokeStyle = C.background;
   ctx.lineWidth = 2.5;
@@ -317,7 +316,7 @@ function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number) {
   // 핀: 지역 중심을 가리키는 물방울 모양
   const head = 24;
   const hy = y - 58;
-  ctx.shadowColor = "rgba(31, 27, 22, 0.28)";
+  ctx.shadowColor = C.shadow;
   ctx.shadowBlur = 14;
   ctx.shadowOffsetY = 4;
   ctx.beginPath();
@@ -326,7 +325,7 @@ function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.arc(x, hy, head, Math.PI, 0);
   ctx.bezierCurveTo(x + head, hy + head * 0.5, x + 8, hy + head * 0.9, x, y - 4);
   ctx.closePath();
-  ctx.fillStyle = C.primary;
+  ctx.fillStyle = C.accent;
   ctx.fill();
   ctx.shadowColor = "transparent";
   ctx.strokeStyle = C.background;
@@ -344,6 +343,7 @@ function drawHeader(
   ctx: CanvasRenderingContext2D,
   input: ShareImageInput,
   font: string,
+  headingFont: string,
   { width, headerTop: top }: ShareLayout,
 ) {
   const { target, rangeLabel, distanceKm, candidateIds } = input;
@@ -351,7 +351,7 @@ function drawHeader(
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
 
-  ctx.fillStyle = C.primary;
+  ctx.fillStyle = C.accent;
   ctx.font = `700 30px ${font}`;
   ctx.fillText(`다음 여행지 · ${rangeLabel}`, PAD, top);
 
@@ -363,7 +363,7 @@ function drawHeader(
 
   const nameSize = fitFontSize(
     (size) => {
-      ctx.font = `800 ${size}px ${font}`;
+      ctx.font = `800 ${size}px ${headingFont}`;
       return ctx.measureText(target.name).width;
     },
     maxWidth,
@@ -371,7 +371,7 @@ function drawHeader(
     56,
   );
   ctx.fillStyle = C.foreground;
-  ctx.font = `800 ${nameSize}px ${font}`;
+  ctx.font = `800 ${nameSize}px ${headingFont}`;
   ctx.fillText(target.name, PAD - 4, top + 186);
 
   const parts = [];
@@ -386,6 +386,7 @@ function drawFooter(
   ctx: CanvasRenderingContext2D,
   input: ShareImageInput,
   font: string,
+  headingFont: string,
   { width, footerY: y }: ShareLayout,
 ) {
   const total = input.map.regions.length;
@@ -404,12 +405,7 @@ function drawFooter(
   ctx.fillText(`${input.visitedCount} / ${total}`, PAD + lw, y);
 
   ctx.textAlign = "right";
-  ctx.fillStyle = C.primary;
-  ctx.font = `800 44px ${font}`;
+  ctx.fillStyle = C.accent;
+  ctx.font = `800 44px ${headingFont}`;
   ctx.fillText("mapic", width - PAD, y + 4);
-}
-
-function withAlpha(hex: string, alpha: number) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }

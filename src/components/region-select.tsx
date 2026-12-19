@@ -1,58 +1,58 @@
 "use client";
 
+import { Selector } from "@astryxdesign/core/Selector";
 import { useMemo } from "react";
 import type { RegionShape } from "@/lib/geo/types";
-import { cn } from "@/lib/utils";
 
 interface RegionSelectProps {
   regions: RegionShape[];
   value: string;
   onChange: (regionId: string) => void;
+  label?: string;
+  isLabelHidden?: boolean;
   placeholder?: string;
-  className?: string;
-  "aria-label"?: string;
+  size?: "sm" | "md";
 }
 
-/** 시/도별로 묶은 시/군/구 선택 */
+/** 시/도별로 묶은 시/군/구 선택. 250곳이라 검색을 함께 둔다. */
 export function RegionSelect({
   regions,
   value,
   onChange,
+  label = "지역 선택",
+  isLabelHidden = true,
   placeholder = "지역 선택…",
-  className,
-  "aria-label": ariaLabel = "지역 선택",
+  size = "md",
 }: RegionSelectProps) {
-  const grouped = useMemo(() => {
+  const options = useMemo(() => {
     const groups = new Map<string, RegionShape[]>();
     for (const r of regions) {
       const key = r.parentName ?? "";
       groups.set(key, [...(groups.get(key) ?? []), r]);
     }
-    for (const list of groups.values())
-      list.sort((a, b) => a.name.localeCompare(b.name, "ko"));
-    return [...groups.entries()];
+    return [...groups.entries()].map(([parent, list]) => ({
+      type: "section" as const,
+      title: parent,
+      options: list
+        .sort((a, b) => a.name.localeCompare(b.name, "ko"))
+        .map((r) => ({ value: r.id, label: `${parent} ${r.name}` })),
+    }));
   }, [regions]);
 
   return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className={cn(
-        "h-8 w-full rounded-md border border-border bg-background px-2 text-sm",
-        className,
-      )}
-      aria-label={ariaLabel}
-    >
-      <option value="">{placeholder}</option>
-      {grouped.map(([parent, list]) => (
-        <optgroup key={parent} label={parent}>
-          {list.map((r) => (
-            <option key={r.id} value={r.id}>
-              {parent} {r.name}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
+    <Selector
+      label={label}
+      isLabelHidden={isLabelHidden}
+      placeholder={placeholder}
+      options={options}
+      value={value || undefined}
+      onChange={(v) => v && onChange(v)}
+      hasSearch
+      searchPlaceholder="시/군/구 이름으로 찾기"
+      emptySearchText="찾는 지역이 없어요"
+      presentation="adaptive"
+      size={size}
+      width="100%"
+    />
   );
 }

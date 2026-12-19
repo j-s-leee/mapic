@@ -1,6 +1,20 @@
 "use client";
 
-import { Download, Loader2, Share2 } from "lucide-react";
+import { AspectRatio } from "@astryxdesign/core/AspectRatio";
+import { Button } from "@astryxdesign/core/Button";
+import { Center } from "@astryxdesign/core/Center";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@astryxdesign/core/SegmentedControl";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+import { Download, ImageOff, Share2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   renderShareImage,
@@ -9,15 +23,6 @@ import {
   type ShareImageInput,
 } from "@/lib/share/render-share-image";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/share/share-file";
-import { cn } from "@/lib/utils";
-import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
 
 interface ShareDialogProps {
   open: boolean;
@@ -118,128 +123,117 @@ export function ShareDialog({
     }
   };
 
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) setNotice(null);
-        onOpenChange(next);
-      }}
-    >
-      <DialogContent className="max-w-md gap-3">
-        <DialogHeader>
-          <DialogTitle>결과 이미지 공유</DialogTitle>
-          <DialogDescription>
-            이미지는 이 기기에서 만들어지고 어디에도 업로드되지 않아요.
-          </DialogDescription>
-        </DialogHeader>
+  const handleOpenChange = (next: boolean) => {
+    if (!next) setNotice(null);
+    onOpenChange(next);
+  };
+  const hint =
+    notice ??
+    (file && !shareable
+      ? "이 브라우저는 바로 공유를 지원하지 않아요. 저장한 이미지를 올려 주세요."
+      : file && format === "story"
+        ? "공유하기 → Instagram 에서 '스토리'를 고르세요."
+        : null);
 
-        <div
-          className="grid grid-cols-2 gap-2"
-          role="radiogroup"
-          aria-label="이미지 형식"
+  return (
+    <Dialog isOpen={open} onOpenChange={handleOpenChange} width={440} maxHeight="92dvh">
+      <VStack gap={4}>
+        <DialogHeader
+          title="결과 이미지 공유"
+          subtitle="이미지는 이 기기에서 만들어지고 어디에도 업로드되지 않아요."
+          onOpenChange={handleOpenChange}
+        />
+
+        <SegmentedControl
+          label="이미지 형식"
+          layout="fill"
+          value={format}
+          onChange={(v) => {
+            setFormat(v as ShareFormat);
+            setNotice(null);
+          }}
         >
           {FORMATS.map((f) => (
-            <button
+            <SegmentedControlItem
               key={f.id}
-              type="button"
-              role="radio"
-              aria-checked={format === f.id}
-              onClick={() => {
-                setFormat(f.id);
-                setNotice(null);
-              }}
-              className={cn(
-                "rounded-xl border px-3 py-2 text-center transition-colors",
-                format === f.id
-                  ? "border-primary bg-primary/10"
-                  : "border-border hover:bg-muted",
-              )}
-            >
-              <span className="block text-sm font-semibold">
-                인스타그램 {f.label}
-              </span>
-              <span className="block text-[11px] text-muted-foreground">
-                {f.description}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        <div
-          className={cn(
-            "relative mx-auto w-full overflow-hidden rounded-xl border border-border bg-muted",
-            // 세로로 긴 스토리도 작은 화면에서 버튼이 밀려나지 않도록 높이 기준으로 줄인다.
-            format === "story"
-              ? "max-w-[min(200px,calc(42dvh*9/16))] sm:max-w-[min(230px,calc(48dvh*9/16))]"
-              : "max-w-[min(280px,calc(42dvh*4/5))] sm:max-w-[min(320px,calc(48dvh*4/5))]",
-          )}
-          style={{ aspectRatio: `${layout.width} / ${layout.height}` }}
-        >
-          {current?.url ? (
-            // eslint-disable-next-line @next/next/no-img-element -- 기기에서 만든 blob 이미지
-            <img
-              src={current.url}
-              alt={`다음 여행지 ${input.target.parentName ?? ""} ${input.target.name} 결과 이미지`}
-              className="size-full object-contain"
+              value={f.id}
+              label={`${f.label} · ${f.description}`}
             />
-          ) : current?.error ? (
-            <p className="flex size-full items-center justify-center p-4 text-center text-sm text-destructive">
-              {current.error}
-            </p>
-          ) : (
-            <div className="flex size-full items-center justify-center text-muted-foreground">
-              <Loader2 className="size-6 animate-spin" />
-              <span className="sr-only">이미지 만드는 중</span>
-            </div>
-          )}
-        </div>
+          ))}
+        </SegmentedControl>
+
+        <Center>
+          {/* 세로로 긴 스토리도 작은 화면에서 버튼이 밀려나지 않도록 높이 기준으로 줄인다. */}
+          <div
+            className={
+              format === "story"
+                ? "w-[min(200px,calc(40dvh*9/16))] sm:w-[min(230px,calc(46dvh*9/16))]"
+                : "w-[min(280px,calc(40dvh*4/5))] sm:w-[min(320px,calc(46dvh*4/5))]"
+            }
+          >
+            <AspectRatio ratio={layout.width / layout.height} fit="contain">
+              {current?.url ? (
+                // eslint-disable-next-line @next/next/no-img-element -- 기기에서 만든 blob 이미지
+                <img
+                  src={current.url}
+                  alt={`다음 여행지 ${input.target.parentName ?? ""} ${input.target.name} 결과 이미지`}
+                  className="rounded-md border border-border"
+                />
+              ) : (
+                <Center height="100%" padding={4}>
+                  {current?.error ? (
+                    <VStack gap={2} hAlign="center">
+                      <Icon icon={ImageOff} size="lg" color="error" />
+                      <Text type="supporting" color="secondary" justify="center">
+                        {current.error}
+                      </Text>
+                    </VStack>
+                  ) : (
+                    <Spinner size="lg" aria-label="이미지 만드는 중" />
+                  )}
+                </Center>
+              )}
+            </AspectRatio>
+          </div>
+        </Center>
 
         {distanceKm !== null && (
-          <label className="flex cursor-pointer items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4 accent-[var(--primary)]"
-              checked={showDistance}
-              onChange={(e) => setShowDistance(e.target.checked)}
-            />
-            <span>
-              집에서 거리 표시
-              <span className="block text-xs text-muted-foreground">
-                사는 곳을 짐작할 수 있어 기본으로 숨겨요
-              </span>
-            </span>
-          </label>
+          <CheckboxInput
+            label="집에서 거리 표시"
+            description="사는 곳을 짐작할 수 있어 기본으로 숨겨요"
+            value={showDistance}
+            onChange={(checked) => setShowDistance(checked)}
+          />
         )}
 
-        <div className="flex gap-2">
+        <HStack gap={2}>
           <Button
-            variant={shareable ? "outline" : "default"}
-            className="h-11 flex-1"
-            disabled={!file}
+            label="이미지 저장"
+            variant={shareable ? "secondary" : "primary"}
+            size="lg"
+            width="100%"
+            icon={<Icon icon={Download} />}
+            isDisabled={!file}
             onClick={save}
-          >
-            <Download /> 이미지 저장
-          </Button>
+          />
           {shareable && (
             <Button
-              className="h-11 flex-1"
-              disabled={!file}
-              onClick={() => void share()}
-            >
-              <Share2 /> 공유하기
-            </Button>
+              label="공유하기"
+              variant="primary"
+              size="lg"
+              width="100%"
+              icon={<Icon icon={Share2} />}
+              isDisabled={!file}
+              clickAction={share}
+            />
           )}
-        </div>
-        <p className="min-h-4 text-center text-xs text-muted-foreground" aria-live="polite">
-          {notice ??
-            (file && !shareable
-              ? "이 브라우저는 바로 공유를 지원하지 않아요. 저장한 이미지를 올려 주세요."
-              : file && format === "story"
-                ? "공유하기 → Instagram 에서 '스토리'를 고르세요."
-                : "")}
-        </p>
-      </DialogContent>
+        </HStack>
+        {hint && (
+          <Text type="supporting" color="secondary" justify="center">
+            <span aria-live="polite">{hint}</span>
+          </Text>
+        )}
+      </VStack>
     </Dialog>
   );
 }

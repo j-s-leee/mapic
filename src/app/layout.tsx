@@ -1,5 +1,7 @@
+import "./globals.css"; // 가장 먼저: CSS 레이어 순서를 선언한다
+
 import type { Metadata, Viewport } from "next";
-import "./globals.css";
+import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: "mapic · 여행 지도 사진 기록",
@@ -9,16 +11,14 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fffdf9" },
-    { media: "(prefers-color-scheme: dark)", color: "#16140f" },
-  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className="h-full antialiased">
-      <body className="min-h-full font-sans">{children}</body>
+    <html lang="ko">
+      <body>
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
 }

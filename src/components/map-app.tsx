@@ -1,6 +1,21 @@
 "use client";
 
-import { Flag, ImagePlus, Loader2, PartyPopper } from "lucide-react";
+import { AppShell } from "@astryxdesign/core/AppShell";
+import { Banner } from "@astryxdesign/core/Banner";
+import { BottomSheet } from "@astryxdesign/core/BottomSheet";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Center } from "@astryxdesign/core/Center";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { HStack } from "@astryxdesign/core/HStack";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Layout, LayoutPanel } from "@astryxdesign/core/Layout";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
+import { Flag, ImagePlus, MapPinOff, PartyPopper } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_COUNTRY } from "@/lib/geo/countries";
 import { loadCountryMap } from "@/lib/geo/load";
@@ -11,7 +26,6 @@ import { DestinationDraw } from "./draw/destination-draw";
 import { RegionPanel } from "./region-panel";
 import { TravelMap, type AreaFill, type TravelMapHandle } from "./travel-map";
 import { TravelStats } from "./travel-stats";
-import { Button } from "./ui/button";
 import { UploadDialog } from "./upload-dialog";
 
 export function MapApp() {
@@ -113,145 +127,207 @@ export function MapApp() {
     if (area) mapRef.current?.focusArea(area);
   }, []);
 
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+
   if (mapError) {
     return (
-      <div className="grid flex-1 place-items-center p-8 text-sm text-destructive">
-        {mapError}
-      </div>
+      <Center height="100dvh" padding={6}>
+        <EmptyState
+          icon={<Icon icon={MapPinOff} size="lg" />}
+          title="지도를 불러오지 못했어요"
+          description={mapError}
+          actions={
+            <Button
+              label="다시 시도"
+              variant="primary"
+              onClick={() => location.reload()}
+            />
+          }
+        />
+      </Center>
     );
   }
 
+  const ready = map !== null && travel.ready;
+
+  const panel = selected && (
+    <RegionPanel
+      key={selected.id}
+      area={selected}
+      photos={selectedPhotos}
+      isChallenge={!challengeDone && challenge?.id === selected.id}
+      visitedMembers={
+        selected.kind === "group"
+          ? selected.memberIds.filter((id) => visitedIds.has(id)).length
+          : undefined
+      }
+      selection={selectionByRegion.get(selected.id)}
+      travel={travel}
+      onApply={(photoId, crop) =>
+        travel.setRepresentative(selected.id, photoId, crop)
+      }
+      onClear={() => travel.clearRepresentative(selected.id)}
+      onUpload={() => setUploadOpen(true)}
+      onClose={() => setSelectedId(null)}
+    />
+  );
+
   return (
-    <div className="flex h-dvh flex-col">
-      <header className="z-20 flex items-center gap-3 border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur">
-        <div className="mr-auto">
-          <h1 className="text-lg font-bold tracking-tight">
-            mapic<span className="text-primary">.</span>
-          </h1>
-          <p className="hidden text-xs text-muted-foreground sm:block">
-            내가 여행한 지역을 내 사진으로 채워가는 지도
-          </p>
-        </div>
-        {map && (
-          <TravelStats
-            regions={map.regions}
-            level1={map.level1}
-            visitedIds={visitedIds}
-            onFocusLevel1={(area) =>
-              mapRef.current?.focusBounds(area.bounds, 6)
-            }
-            photoCount={photos.length}
-          />
-        )}
-        <Button
-          size="sm"
-          className="hidden sm:inline-flex"
-          onClick={() => setUploadOpen(true)}
-        >
-          <ImagePlus /> 사진 등록
-        </Button>
-      </header>
-
-      <main className="relative flex min-h-0 flex-1 flex-col md:flex-row">
-        <div className="map-surface relative min-h-0 flex-1">
-          {map && travel.ready ? (
-            <TravelMap
-              ref={mapRef}
-              map={map}
-              fills={fills}
-              selectedId={selectedId}
-              challengeId={challengeDone ? null : challenge?.id}
-              onSelect={handleSelect}
+    <AppShell
+      mobileNav={false}
+      topNav={
+        <TopNav
+          heading={
+            <TopNavHeading
+              heading="mapic"
+              subheading={
+                isDesktop ? "내가 여행한 지역을 내 사진으로 채워가는 지도" : undefined
+              }
             />
-          ) : (
-            <div className="grid h-full place-items-center text-muted-foreground">
-              <Loader2 className="size-6 animate-spin" />
-            </div>
-          )}
-          {map &&
-            travel.ready &&
-            !selected &&
-            !drawing &&
-            visitedIds.size === 0 &&
-            !challenge && (
-              <p className="pointer-events-none absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-background/90 px-4 py-2 text-sm shadow ring-1 ring-border">
-                지역을 눌러 대표 사진으로 채워보세요
-              </p>
+          }
+          endContent={
+            <HStack gap={3} vAlign="center">
+              {map && (
+                <TravelStats
+                  regions={map.regions}
+                  level1={map.level1}
+                  visitedIds={visitedIds}
+                  photoCount={photos.length}
+                  isCompact={!isDesktop}
+                  onFocusLevel1={(area) =>
+                    mapRef.current?.focusBounds(area.bounds, 6)
+                  }
+                />
+              )}
+              {isDesktop && (
+                <Button
+                  label="사진 등록"
+                  variant="primary"
+                  size="sm"
+                  icon={<Icon icon={ImagePlus} />}
+                  onClick={() => setUploadOpen(true)}
+                />
+              )}
+            </HStack>
+          }
+        />
+      }
+    >
+      <Layout
+        content={
+          <MapStage>
+            {ready ? (
+              <TravelMap
+                ref={mapRef}
+                map={map}
+                fills={fills}
+                selectedId={selectedId}
+                challengeId={challengeDone ? null : challenge?.id}
+                onSelect={handleSelect}
+              />
+            ) : (
+              <Center height="100%">
+                <Spinner size="lg" aria-label="지도 불러오는 중" />
+              </Center>
             )}
-          {challenge && !challengeDone && !selected && !drawing && (
-            <button
-              type="button"
-              onClick={() => handleSelect(challenge)}
-              className="absolute inset-x-0 top-3 mx-auto flex w-fit items-center gap-1.5 rounded-full bg-background/90 px-4 py-2 text-sm shadow ring-1 ring-border hover:bg-background"
-            >
-              <Flag className="size-4 text-primary" />
-              도전 중 · {challenge.parentName} {challenge.name}
-            </button>
-          )}
-          {challenge && challengeDone && (
-            <div className="absolute inset-x-3 top-3 z-10 mx-auto flex max-w-sm items-center gap-3 rounded-2xl bg-background px-4 py-3 shadow-lg ring-1 ring-border">
-              <PartyPopper className="size-6 shrink-0 text-primary" />
-              <p className="flex-1 text-sm">
-                <b>도전 완료!</b> {challenge.name}을(를) 사진으로 채웠어요.
-              </p>
-              <Button
-                size="sm"
-                onClick={() => void travel.updateProfile({ challenge: null })}
-              >
-                확인
-              </Button>
-            </div>
-          )}
-          {map && travel.ready && (
-            <DestinationDraw
-              map={map}
-              mapRef={mapRef}
-              visitedIds={visitedIds}
-              fills={fills}
-              profile={travel.profile}
-              onUpdateProfile={travel.updateProfile}
-              onActiveChange={(active) => {
-                setDrawing(active);
-                if (active) setSelectedId(null);
-              }}
-            />
-          )}
-          {!drawing && (
-            <Button
-              size="icon"
-              className="absolute bottom-3 left-3 size-12 rounded-full shadow-lg sm:hidden"
-              aria-label="사진 등록"
-              onClick={() => setUploadOpen(true)}
-            >
-              <ImagePlus className="size-5!" />
-            </Button>
-          )}
-        </div>
 
-        {selected && (
-          <aside className="h-[55dvh] shrink-0 border-t border-border shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.2)] md:h-auto md:w-[380px] md:border-l md:border-t-0 md:shadow-none">
-            <RegionPanel
-              key={selected.id}
-              area={selected}
-              photos={selectedPhotos}
-              isChallenge={!challengeDone && challenge?.id === selected.id}
-              visitedMembers={
-                selected.kind === "group"
-                  ? selected.memberIds.filter((id) => visitedIds.has(id)).length
-                  : undefined
-              }
-              selection={selectionByRegion.get(selected.id)}
-              travel={travel}
-              onApply={(photoId, crop) =>
-                travel.setRepresentative(selected.id, photoId, crop)
-              }
-              onClear={() => travel.clearRepresentative(selected.id)}
-              onUpload={() => setUploadOpen(true)}
-              onClose={() => setSelectedId(null)}
-            />
-          </aside>
-        )}
-      </main>
+            {ready &&
+              !selected &&
+              !drawing &&
+              visitedIds.size === 0 &&
+              !challenge && (
+                <MapOverlay placement="top">
+                  <Card padding={2} elevation="low">
+                    <Text>지역을 눌러 대표 사진으로 채워보세요</Text>
+                  </Card>
+                </MapOverlay>
+              )}
+            {challenge && !challengeDone && !selected && !drawing && (
+              <MapOverlay placement="top">
+                <Button
+                  label={`도전 중 · ${challenge.parentName ?? ""} ${challenge.name}`}
+                  elevation="med"
+                  icon={<Icon icon={Flag} />}
+                  onClick={() => handleSelect(challenge)}
+                />
+              </MapOverlay>
+            )}
+            {challenge && challengeDone && (
+              <MapOverlay placement="top">
+                <Banner
+                  status="success"
+                  elevation="high"
+                  icon={<Icon icon={PartyPopper} />}
+                  title="도전 완료!"
+                  description={`${challenge.name}을(를) 사진으로 채웠어요.`}
+                  endContent={
+                    <Button
+                      label="확인"
+                      size="sm"
+                      onClick={() =>
+                        void travel.updateProfile({ challenge: null })
+                      }
+                    />
+                  }
+                />
+              </MapOverlay>
+            )}
+
+            {ready && (
+              <DestinationDraw
+                map={map}
+                mapRef={mapRef}
+                visitedIds={visitedIds}
+                fills={fills}
+                profile={travel.profile}
+                onUpdateProfile={travel.updateProfile}
+                onActiveChange={(active) => {
+                  setDrawing(active);
+                  if (active) setSelectedId(null);
+                }}
+              />
+            )}
+            {!drawing && !isDesktop && (
+              <MapOverlay placement="bottom-start">
+                <IconButton
+                  label="사진 등록"
+                  variant="primary"
+                  size="lg"
+                  elevation="high"
+                  icon={<Icon icon={ImagePlus} />}
+                  onClick={() => setUploadOpen(true)}
+                />
+              </MapOverlay>
+            )}
+          </MapStage>
+        }
+        end={
+          isDesktop && panel ? (
+            <LayoutPanel
+              width={380}
+              hasDivider
+              padding={0}
+              isScrollable={false}
+              label={`${selected?.name ?? ""} 사진`}
+            >
+              {panel}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+
+      {!isDesktop && (
+        <BottomSheet
+          isOpen={panel !== null && panel !== undefined}
+          onOpenChange={(open) => !open && setSelectedId(null)}
+          label={`${selected?.name ?? ""} 사진`}
+          hasScrim={false}
+          height="capped"
+          padding={0}
+        >
+          {panel}
+        </BottomSheet>
+      )}
 
       {map && (
         <UploadDialog
@@ -264,6 +340,33 @@ export function MapApp() {
           }}
         />
       )}
+    </AppShell>
+  );
+}
+
+/** 지도 영역. 지도 위에 떠 있는 안내·버튼의 기준이 된다. */
+function MapStage({ children }: { children: React.ReactNode }) {
+  return <div className="relative h-full min-h-0 bg-body">{children}</div>;
+}
+
+/** 지도 위에 띄우는 요소의 자리 (Astryx 에 지도 오버레이 배치 컴포넌트가 없어 직접 둔다) */
+function MapOverlay({
+  placement,
+  children,
+}: {
+  placement: "top" | "bottom" | "bottom-start";
+  children: React.ReactNode;
+}) {
+  const position = {
+    top: "inset-x-3 top-3 justify-center",
+    bottom: "inset-x-3 bottom-5 justify-center",
+    "bottom-start": "bottom-3 left-3",
+  }[placement];
+  return (
+    <div
+      className={`pointer-events-none absolute z-10 flex ${position} [&>*]:pointer-events-auto`}
+    >
+      {children}
     </div>
   );
 }

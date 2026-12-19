@@ -1,77 +1,36 @@
-@import "tailwindcss";
+/*
+ * Astryx + Tailwind v4 (npx astryx docs styling-libraries/tailwind)
+ * 레이어 순서를 먼저 선언해야 Tailwind 유틸리티가 컴포넌트 기본값을 덮을 수 있다.
+ * 테마(stone)의 CSS 는 src/astryx-themes.ts 가 불러온다.
+ */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
 
-:root {
-  --background: #fffdf9;
-  --foreground: #1f1b16;
-  --muted: #f3eee6;
-  --muted-foreground: #7a7065;
-  --border: #e7e0d5;
-  --primary: #e2572f;
-  --primary-foreground: #ffffff;
-  --secondary: #f3eee6;
-  --secondary-foreground: #1f1b16;
-  --destructive: #d23b3b;
-  --ring: #e2572f;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/core/tailwind-theme.css";
+@import "tailwindcss/utilities.css" layer(utilities);
 
-  /* 지도 */
-  --map-sea: #f4efe6;
-  --region-unvisited: #e6ddcf;
-  --region-hover: #d6c8b4;
-  --region-stroke: #fffdf9;
-  --level1-stroke: #a8998a;
-  --region-selected: #e2572f;
-  --label: #3b332b;
-  --region-candidate: #f3d9c8;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #16140f;
-    --foreground: #f1ece4;
-    --muted: #262219;
-    --muted-foreground: #a79d90;
-    --border: #353026;
-    --primary: #f06a43;
-    --secondary: #262219;
-    --secondary-foreground: #f1ece4;
-
-    --map-sea: #100f0b;
-    --region-unvisited: #2d2920;
-    --region-hover: #3e382c;
-    --region-stroke: #16140f;
-    --level1-stroke: #6c6252;
-    --region-selected: #f06a43;
-    --label: #f1ece4;
-    --region-candidate: #4a3226;
-  }
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-destructive: var(--destructive);
-  --color-ring: var(--ring);
-  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
-    "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
+/*
+ * 지도(SVG)는 Astryx 컴포넌트가 아니므로 여기서 직접 그린다.
+ * 색은 모두 테마 토큰에서 가져와 테마·다크 모드를 그대로 따른다.
+ */
+.travel-map {
+  --map-sea: var(--color-background-body);
+  --region-unvisited: var(--color-background-muted);
+  --region-hover: var(--color-border-emphasized);
+  --region-stroke: var(--color-background-body);
+  --level1-stroke: var(--color-border-control);
+  --region-selected: var(--color-accent);
+  --region-candidate: var(--color-accent-muted);
+  --label: var(--color-text-primary);
+  --label-halo: var(--color-background-body);
+  --draw-lit: var(--color-accent);
+  --draw-lit-edge: var(--color-background-surface);
 }
 
 /* ---------- 여행 지도 ---------- */
-
-.map-surface {
-  background: radial-gradient(circle at 50% 40%, var(--background), var(--map-sea));
-}
 
 .travel-map .region {
   cursor: pointer;
@@ -101,7 +60,7 @@ body {
   filter: brightness(1.12) saturate(1.1);
 }
 .travel-map .region:hover .region-outline {
-  stroke: var(--foreground);
+  stroke: var(--color-text-primary);
   stroke-width: 1.2px;
 }
 .travel-map .region:hover {
@@ -146,7 +105,7 @@ body {
   text-anchor: middle;
   dominant-baseline: middle;
   paint-order: stroke;
-  stroke: var(--background);
+  stroke: var(--label-halo);
   stroke-width: 0.25em;
   stroke-linejoin: round;
   font-weight: 500;
@@ -187,13 +146,13 @@ body {
 }
 
 .travel-map .draw-lit {
-  fill: var(--primary);
-  stroke: #fff;
+  fill: var(--draw-lit);
+  stroke: var(--draw-lit-edge);
   stroke-width: 1.5px;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
-  filter: drop-shadow(0 0 6px var(--primary));
+  filter: drop-shadow(0 0 6px var(--draw-lit));
 }
 .travel-map:not([data-draw]) .draw-lit {
   display: none;
@@ -207,22 +166,22 @@ body {
 @keyframes draw-land {
   0% {
     transform: scale(1);
-    filter: drop-shadow(0 0 6px var(--primary));
+    filter: drop-shadow(0 0 6px var(--draw-lit));
   }
   35% {
     transform: scale(1.35);
-    filter: drop-shadow(0 0 18px var(--primary));
+    filter: drop-shadow(0 0 18px var(--draw-lit));
   }
   100% {
     transform: scale(1);
-    filter: drop-shadow(0 0 6px var(--primary));
+    filter: drop-shadow(0 0 6px var(--draw-lit));
   }
 }
 
 /* 도전 중인 다음 여행지 */
 .travel-map .region-challenge {
   fill: none;
-  stroke: var(--primary);
+  stroke: var(--draw-lit);
   stroke-width: 2px;
   stroke-dasharray: 6 4;
   stroke-linejoin: round;

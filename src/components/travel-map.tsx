@@ -22,7 +22,12 @@ import {
 } from "react";
 import type { Bounds, CountryMap, MapArea } from "@/lib/geo/types";
 import { coverRect, type PhotoCrop } from "@/lib/travel/crop";
-import { Button } from "./ui/button";
+import { Card } from "@astryxdesign/core/Card";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 
 export interface TravelMapHandle {
   focusArea: (area: MapArea) => void;
@@ -309,31 +314,45 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
 
         <div className="pointer-events-none absolute left-3 top-3 min-h-8">
           {hovered && (
-            <div className="rounded-full bg-background/90 px-3 py-1.5 text-sm shadow-sm ring-1 ring-border backdrop-blur">
-              {hovered.parentName && (
-                <span className="text-muted-foreground">{hovered.parentName} </span>
-              )}
-              <span className="font-medium">{hovered.name}</span>
-              {hovered.kind === "group" && (
-                <span className="text-muted-foreground">
-                  {" "}
-                  · {hovered.memberIds.length}개 구
-                </span>
-              )}
-            </div>
+            <Card padding={1.5} elevation="low">
+              <HStack gap={1} paddingInline={1}>
+                {hovered.parentName && (
+                  <Text color="secondary">{hovered.parentName}</Text>
+                )}
+                <Text weight="semibold">{hovered.name}</Text>
+                {hovered.kind === "group" && (
+                  <Text color="secondary">
+                    · {hovered.memberIds.length}개 구
+                  </Text>
+                )}
+              </HStack>
+            </Card>
           )}
         </div>
 
-        <div className="absolute bottom-3 right-3 flex flex-col gap-1 rounded-xl bg-background/90 p-1 shadow-sm ring-1 ring-border backdrop-blur">
-          <Button variant="ghost" size="icon" aria-label="확대" onClick={() => zoomBy(1.6)}>
-            <Plus />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="축소" onClick={() => zoomBy(1 / 1.6)}>
-            <Minus />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="전체 보기" onClick={reset}>
-            <Scan />
-          </Button>
+        <div className="absolute bottom-3 right-3">
+          <Card padding={1} elevation="low">
+            <VStack gap={0.5}>
+              <IconButton
+                label="확대"
+                variant="ghost"
+                icon={<Icon icon={Plus} />}
+                onClick={() => zoomBy(1.6)}
+              />
+              <IconButton
+                label="축소"
+                variant="ghost"
+                icon={<Icon icon={Minus} />}
+                onClick={() => zoomBy(1 / 1.6)}
+              />
+              <IconButton
+                label="전체 보기"
+                variant="ghost"
+                icon={<Icon icon={Scan} />}
+                onClick={reset}
+              />
+            </VStack>
+          </Card>
         </div>
       </div>
     );

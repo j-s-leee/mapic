@@ -1,5 +1,12 @@
 "use client";
 
+import { Button } from "@astryxdesign/core/Button";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Slider } from "@astryxdesign/core/Slider";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import { Move, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { MapArea } from "@/lib/geo/types";
@@ -11,7 +18,6 @@ import {
   panCrop,
   type PhotoCrop,
 } from "@/lib/travel/crop";
-import { Button } from "./ui/button";
 
 interface CropEditorProps {
   area: MapArea;
@@ -19,9 +25,8 @@ interface CropEditorProps {
   imageWidth: number;
   imageHeight: number;
   initial: PhotoCrop | undefined;
-  saving: boolean;
   onCancel: () => void;
-  onSave: (crop: PhotoCrop) => void;
+  onSave: (crop: PhotoCrop) => Promise<void>;
 }
 
 /**
@@ -35,7 +40,6 @@ export function CropEditor({
   imageWidth,
   imageHeight,
   initial,
-  saving,
   onCancel,
   onSave,
 }: CropEditorProps) {
@@ -69,15 +73,18 @@ export function CropEditor({
   };
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Move className="size-3.5" /> 사진을 끌어서 지도에 보일 부분을 고르세요
-      </p>
+    <VStack gap={3} height="100%" minHeight={0}>
+      <HStack gap={1.5} vAlign="center">
+        <Icon icon={Move} size="sm" color="secondary" />
+        <Text type="supporting" color="secondary">
+          사진을 끌어서 지도에 보일 부분을 고르세요
+        </Text>
+      </HStack>
       <svg
         ref={svgRef}
         viewBox={viewBox}
         preserveAspectRatio="xMidYMid meet"
-        className="min-h-0 w-full flex-1 cursor-grab touch-none rounded-xl bg-muted active:cursor-grabbing"
+        className="min-h-0 w-full flex-1 cursor-grab touch-none rounded-lg bg-muted active:cursor-grabbing"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
@@ -124,47 +131,42 @@ export function CropEditor({
         <path
           d={area.path}
           fill="none"
-          stroke="var(--region-selected)"
+          stroke="var(--color-accent)"
           strokeWidth={2}
           vectorEffect="non-scaling-stroke"
         />
       </svg>
 
-      <label className="flex items-center gap-3 text-xs text-muted-foreground">
-        확대
-        <input
-          type="range"
-          min={1}
-          max={MAX_CROP_ZOOM}
-          step={0.01}
-          value={crop.zoom}
-          onChange={(e) =>
-            setCrop((c) => normalizeCrop({ ...c, zoom: Number(e.target.value) }))
-          }
-          className="flex-1 accent-primary"
-          aria-label="사진 확대"
-        />
-        <span className="w-10 text-right tabular-nums">{crop.zoom.toFixed(1)}×</span>
-      </label>
+      <Slider
+        label="확대"
+        min={1}
+        max={MAX_CROP_ZOOM}
+        step={0.01}
+        value={crop.zoom}
+        valueDisplay="text"
+        formatValue={(v) => `${v.toFixed(1)}×`}
+        onChange={(v: number) =>
+          setCrop((c) => normalizeCrop({ ...c, zoom: v }))
+        }
+      />
 
-      <div className="flex gap-2">
-        <Button
+      <HStack gap={2} vAlign="center">
+        <IconButton
+          label="처음 위치로"
+          tooltip="처음 위치로"
           variant="ghost"
-          size="icon"
-          aria-label="처음 위치로"
-          title="처음 위치로"
+          icon={<Icon icon={RotateCcw} />}
           onClick={() => setCrop(DEFAULT_CROP)}
-        >
-          <RotateCcw />
-        </Button>
-        <div className="flex-1" />
-        <Button variant="outline" onClick={onCancel} disabled={saving}>
-          취소
-        </Button>
-        <Button onClick={() => onSave(crop)} disabled={saving}>
-          위치 저장
-        </Button>
-      </div>
-    </div>
+        />
+        <HStack gap={2} width="100%" hAlign="end">
+          <Button label="취소" onClick={onCancel} />
+          <Button
+            label="위치 저장"
+            variant="primary"
+            clickAction={() => onSave(crop)}
+          />
+        </HStack>
+      </HStack>
+    </VStack>
   );
 }
