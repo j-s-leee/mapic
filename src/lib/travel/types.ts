@@ -71,6 +71,8 @@ export interface NewPhoto {
 export interface TravelRepository {
   listPhotos(): Promise<Photo[]>;
   addPhoto(photo: NewPhoto): Promise<Photo>;
+  /** 여러 장을 한 번에 등록한다 (사진첩에서 한꺼번에 가져올 때) */
+  addPhotos(photos: NewPhoto[]): Promise<Photo[]>;
   updatePhotoRegion(photoId: string, regionId: string): Promise<void>;
   deletePhoto(photoId: string): Promise<void>;
   /** 이미지 표시용 URL */
@@ -82,6 +84,10 @@ export interface TravelRepository {
     crop?: PhotoCrop,
   ): Promise<RegionSelection>;
   clearSelection(regionId: string): Promise<void>;
+  /** 여러 지역의 대표 사진을 한 번에 지정한다 (위치 조정 없음) */
+  setSelections(
+    entries: { regionId: string; photoId: string }[],
+  ): Promise<RegionSelection[]>;
   getProfile(): Promise<TravelProfile>;
   updateProfile(patch: Partial<TravelProfile>): Promise<TravelProfile>;
 }

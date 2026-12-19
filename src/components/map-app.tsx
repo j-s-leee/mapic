@@ -13,6 +13,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Layout, LayoutPanel } from "@astryxdesign/core/Layout";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
+import { useToast } from "@astryxdesign/core/Toast";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
 import { Flag, ImagePlus, MapPinOff, PartyPopper } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -85,6 +86,12 @@ export function MapApp() {
     }
     return result;
   }, [map, selectionByRegion, imageUrl, photoSize]);
+
+  const selectionRegionIds = useMemo(
+    () => new Set(selectionByRegion.keys()),
+    [selectionByRegion],
+  );
+  const showToast = useToast();
 
   /** 방문 통계는 시/군/구 단위로만 센다 (그룹 대표 사진은 제외) */
   const visitedIds = useMemo(() => {
@@ -346,8 +353,18 @@ export function MapApp() {
           onOpenChange={setUploadOpen}
           regions={map.regions}
           defaultRegionId={selected?.kind === "region" ? selected.id : null}
-          onSubmit={async (items) => {
-            await travel.addPhotos(items);
+          filledRegionIds={selectionRegionIds}
+          onSubmit={async (items, { fillEmptyRegions }) => {
+            const added = await travel.addPhotos(items);
+            const filled = fillEmptyRegions
+              ? await travel.fillEmptyRegions(added)
+              : 0;
+            showToast({
+              body:
+                filled > 0
+                  ? `사진 ${added.length}장을 등록하고 새로 ${filled}곳을 채웠어요`
+                  : `사진 ${added.length}장을 등록했어요`,
+            });
           }}
         />
       )}

@@ -36,17 +36,24 @@ export class LocalTravelRepository implements TravelRepository {
     return (await get<Photo[]>(PHOTOS_KEY, this.meta)) ?? [];
   }
 
-  async addPhoto({ original, thumbnail, meta }: NewPhoto): Promise<Photo> {
-    const photo: Photo = {
-      ...meta,
-      id: uuid(),
-      createdAt: new Date().toISOString(),
-    };
-    await set(blobKey(photo.id, "original"), original, this.blobs);
-    await set(blobKey(photo.id, "thumbnail"), thumbnail, this.blobs);
-    const photos = await this.listPhotos();
-    await set(PHOTOS_KEY, [...photos, photo], this.meta);
+  async addPhoto(item: NewPhoto): Promise<Photo> {
+    const [photo] = await this.addPhotos([item]);
     return photo;
+  }
+
+  async addPhotos(items: NewPhoto[]): Promise<Photo[]> {
+    const createdAt = new Date().toISOString();
+    const added: Photo[] = [];
+    for (const { original, thumbnail, meta } of items) {
+      const photo: Photo = { ...meta, id: uuid(), createdAt };
+      await set(blobKey(photo.id, "original"), original, this.blobs);
+      await set(blobKey(photo.id, "thumbnail"), thumbnail, this.blobs);
+      added.push(photo);
+    }
+    // 목록은 한 번만 다시 쓴다 (장마다 쓰면 사진 수의 제곱만큼 쓰게 된다).
+    const photos = await this.listPhotos();
+    await set(PHOTOS_KEY, [...photos, ...added], this.meta);
+    return added;
   }
 
   async updatePhotoRegion(photoId: string, regionId: string) {
@@ -110,6 +117,15 @@ export class LocalTravelRepository implements TravelRepository {
     );
     await set(SELECTIONS_KEY, [...rest, selection], this.meta);
     return selection;
+  }
+
+  async setSelections(entries: { regionId: string; photoId: string }[]) {
+    const updatedAt = new Date().toISOString();
+    const next = entries.map<RegionSelection>((e) => ({ ...e, updatedAt }));
+    const ids = new Set(next.map((s) => s.regionId));
+    const rest = (await this.listSelections()).filter((s) => !ids.has(s.regionId));
+    await set(SELECTIONS_KEY, [...rest, ...next], this.meta);
+    return next;
   }
 
   async clearSelection(regionId: string) {

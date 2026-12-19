@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PhotoCrop } from "./crop";
+import { pickAutoRepresentatives } from "./auto-fill";
 import { LocalTravelRepository } from "./local-repository";
 import {
   isSamplePhotoId,
@@ -163,15 +164,31 @@ export function useTravel() {
     setSelections((prev) => prev.filter((s) => s.regionId !== regionId));
   }, []);
 
-  const addPhotos = useCallback(
-    async (items: NewPhoto[]) => {
-      const repo = getRepository();
-      const added: Photo[] = [];
-      for (const item of items) added.push(await repo.addPhoto(item));
-      setPhotos((prev) => [...prev, ...added]);
-      return added;
+  const addPhotos = useCallback(async (items: NewPhoto[]) => {
+    const added = await getRepository().addPhotos(items);
+    setPhotos((prev) => [...prev, ...added]);
+    return added;
+  }, []);
+
+  /**
+   * 대표 사진이 없는 지역을 주어진 사진으로 채운다.
+   * @returns 새로 채운 지역 수
+   */
+  const fillEmptyRegions = useCallback(
+    async (candidates: Photo[]) => {
+      const picks = pickAutoRepresentatives(
+        candidates,
+        new Set(selections.map((s) => s.regionId)),
+      );
+      if (picks.size === 0) return 0;
+      const added = await getRepository().setSelections(
+        [...picks].map(([regionId, photoId]) => ({ regionId, photoId })),
+      );
+      const ids = new Set(added.map((s) => s.regionId));
+      setSelections((prev) => [...prev.filter((s) => !ids.has(s.regionId)), ...added]);
+      return added.length;
     },
-    [],
+    [selections],
   );
 
   const deletePhoto = useCallback(
@@ -209,6 +226,7 @@ export function useTravel() {
     setRepresentative,
     clearRepresentative,
     addPhotos,
+    fillEmptyRegions,
     deletePhoto,
     movePhoto,
   };
