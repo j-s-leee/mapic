@@ -3,8 +3,44 @@ import type { CountryMap, MapArea, RegionShape } from "@/lib/geo/types";
 import { coverRect } from "@/lib/travel/crop";
 import { fitFontSize, fitInto, type Box } from "./layout";
 
-/** 인스타그램 피드·스토리 어디에 올려도 잘리지 않는 4:5 세로 비율 */
-export const SHARE_IMAGE_SIZE = { width: 1080, height: 1350 } as const;
+export type ShareFormat = "feed" | "story";
+
+interface ShareLayout {
+  width: number;
+  height: number;
+  /** 첫 줄("다음 여행지 · …")의 글자 기준선 */
+  headerTop: number;
+  mapBox: Box;
+  /** 하단 "가본 곳 · mapic" 줄의 글자 기준선 */
+  footerY: number;
+  insetRadius: number;
+}
+
+const PAD = 72;
+
+/**
+ * 피드: 4:5 세로. 피드에서 잘리지 않는 가장 큰 비율.
+ * 스토리: 9:16 전체 화면. 위쪽(프로필·진행 막대)과 아래쪽(메시지 입력창) 약 250px 은
+ * 인스타그램 UI 가 덮으므로 글자와 지도를 그 안쪽에만 둔다.
+ */
+export const SHARE_LAYOUTS: Record<ShareFormat, ShareLayout> = {
+  feed: {
+    width: 1080,
+    height: 1350,
+    headerTop: 170,
+    mapBox: { x: PAD, y: 470, width: 1080 - PAD * 2, height: 740 },
+    footerY: 1286,
+    insetRadius: 150,
+  },
+  story: {
+    width: 1080,
+    height: 1920,
+    headerTop: 330,
+    mapBox: { x: PAD, y: 630, width: 1080 - PAD * 2, height: 900 },
+    footerY: 1630,
+    insetRadius: 170,
+  },
+};
 
 export interface ShareImageInput {
   map: CountryMap;
@@ -16,6 +52,7 @@ export interface ShareImageInput {
   /** 거주지 위치가 드러날 수 있어 사용자가 켰을 때만 넣는다. */
   distanceKm: number | null;
   visitedCount: number;
+  format: ShareFormat;
 }
 
 /**
@@ -35,17 +72,10 @@ const C = {
   level1Stroke: "#a8998a",
 };
 
-const PAD = 72;
-const MAP_BOX: Box = {
-  x: PAD,
-  y: 470,
-  width: SHARE_IMAGE_SIZE.width - PAD * 2,
-  height: 740,
-};
-
 /** 뽑기 결과를 공유용 PNG 이미지로 그린다. 모든 작업은 브라우저 안에서 끝난다. */
 export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
-  const { width, height } = SHARE_IMAGE_SIZE;
+  const layout = SHARE_LAYOUTS[input.format];
+  const { width, height } = layout;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -59,9 +89,9 @@ export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
   ctx.fillStyle = C.background;
   ctx.fillRect(0, 0, width, height);
 
-  drawMap(ctx, input, images);
-  drawHeader(ctx, input, font);
-  drawFooter(ctx, input, font);
+  drawMap(ctx, input, images, layout);
+  drawHeader(ctx, input, font, layout);
+  drawFooter(ctx, input, font, layout);
 
   return new Promise((resolve, reject) =>
     canvas.toBlob(
@@ -176,9 +206,10 @@ function drawMap(
   ctx: CanvasRenderingContext2D,
   input: ShareImageInput,
   images: Map<string, HTMLImageElement | null>,
+  layout: ShareLayout,
 ) {
   const { map, target } = input;
-  const view = fitInto(map.width, map.height, MAP_BOX);
+  const view = fitInto(map.width, map.height, layout.mapBox);
   drawMapLayer(ctx, input, images, view);
 
   const [cx, cy] = target.centroid;
@@ -187,7 +218,7 @@ function drawMap(
   drawRings(ctx, tx, ty);
 
   // 전국 지도에서는 작은 지역이 잘 안 보이므로, 지도 옆 빈 곳에 확대 원을 붙인다.
-  const inset = insetCircle(tx, ty);
+  const inset = insetCircle(tx, ty, layout.mapBox, layout.insetRadius);
   const [[x0, y0], [x1, y1]] = target.bounds;
   const span = Math.max(x1 - x0, y1 - y0);
   // 지역 주변이 함께 보이도록 지름에 지역 크기의 약 3배를 담는다 (전국 지도의 3~30배).
@@ -250,13 +281,12 @@ function drawMap(
  * 확대 원의 위치. 지도는 가운데 정렬되지만 서쪽 섬들 때문에 오른쪽(동해) 여백이 더 넓으므로
  * 오른쪽에 두고, 울릉도처럼 지역이 그 아래에 깔릴 때만 왼쪽으로 옮긴다.
  */
-function insetCircle(tx: number, ty: number) {
-  const r = 150;
-  const right = MAP_BOX.x + MAP_BOX.width - r - 8;
-  const x = tx < right - r - 24 ? right : MAP_BOX.x + r + 8;
+function insetCircle(tx: number, ty: number, box: Box, r: number) {
+  const right = box.x + box.width - r - 8;
+  const x = tx < right - r - 24 ? right : box.x + r + 8;
   const y = Math.min(
-    Math.max(ty, MAP_BOX.y + r + 8),
-    MAP_BOX.y + MAP_BOX.height - r - 8,
+    Math.max(ty, box.y + r + 8),
+    box.y + box.height - r - 8,
   );
   return { x, y, r };
 }
@@ -314,20 +344,21 @@ function drawHeader(
   ctx: CanvasRenderingContext2D,
   input: ShareImageInput,
   font: string,
+  { width, headerTop: top }: ShareLayout,
 ) {
   const { target, rangeLabel, distanceKm, candidateIds } = input;
-  const maxWidth = SHARE_IMAGE_SIZE.width - PAD * 2;
+  const maxWidth = width - PAD * 2;
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
 
   ctx.fillStyle = C.primary;
   ctx.font = `700 30px ${font}`;
-  ctx.fillText(`다음 여행지 · ${rangeLabel}`, PAD, 170);
+  ctx.fillText(`다음 여행지 · ${rangeLabel}`, PAD, top);
 
   if (target.parentName) {
     ctx.fillStyle = C.muted;
     ctx.font = `500 40px ${font}`;
-    ctx.fillText(target.parentName, PAD, 246);
+    ctx.fillText(target.parentName, PAD, top + 76);
   }
 
   const nameSize = fitFontSize(
@@ -341,24 +372,23 @@ function drawHeader(
   );
   ctx.fillStyle = C.foreground;
   ctx.font = `800 ${nameSize}px ${font}`;
-  ctx.fillText(target.name, PAD - 4, 356);
+  ctx.fillText(target.name, PAD - 4, top + 186);
 
   const parts = [];
   if (distanceKm !== null) parts.push(`집에서 직선 약 ${distanceKm}km`);
   parts.push(`빈칸 ${candidateIds.size}곳 중에서 뽑았어요`);
   ctx.fillStyle = C.muted;
   ctx.font = `500 32px ${font}`;
-  ctx.fillText(parts.join(" · "), PAD, 420, maxWidth);
+  ctx.fillText(parts.join(" · "), PAD, top + 250, maxWidth);
 }
 
 function drawFooter(
   ctx: CanvasRenderingContext2D,
   input: ShareImageInput,
   font: string,
+  { width, footerY: y }: ShareLayout,
 ) {
-  const { width, height } = SHARE_IMAGE_SIZE;
   const total = input.map.regions.length;
-  const y = height - 64;
 
   ctx.fillStyle = C.border;
   ctx.fillRect(PAD, y - 66, width - PAD * 2, 2);

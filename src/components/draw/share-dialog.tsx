@@ -4,10 +4,12 @@ import { Download, Loader2, Share2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   renderShareImage,
-  SHARE_IMAGE_SIZE,
+  SHARE_LAYOUTS,
+  type ShareFormat,
   type ShareImageInput,
 } from "@/lib/share/render-share-image";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/share/share-file";
+import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -20,11 +22,16 @@ import {
 interface ShareDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 거리 표시 여부는 이 대화상자에서 고른다. */
-  input: Omit<ShareImageInput, "distanceKm">;
+  /** 거리 표시 여부와 이미지 형식은 이 대화상자에서 고른다. */
+  input: Omit<ShareImageInput, "distanceKm" | "format">;
   /** 거주지가 없으면 null */
   distanceKm: number | null;
 }
+
+const FORMATS: { id: ShareFormat; label: string; description: string }[] = [
+  { id: "feed", label: "피드", description: "4:5 세로" },
+  { id: "story", label: "스토리", description: "9:16 전체 화면" },
+];
 
 interface Rendered {
   key: string;
@@ -45,11 +52,15 @@ export function ShareDialog({
 }: ShareDialogProps) {
   // 거리는 사는 곳을 짐작하게 할 수 있으므로 기본으로 숨긴다.
   const [showDistance, setShowDistance] = useState(false);
+  const [format, setFormat] = useState<ShareFormat>("feed");
   const [rendered, setRendered] = useState<Rendered | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const fileName = `mapic-next-trip-${input.target.code}.png`;
-  const key = `${input.target.id}:${showDistance}`;
+  const fileName = `mapic-next-trip-${input.target.code}${
+    format === "story" ? "-story" : ""
+  }.png`;
+  const key = `${input.target.id}:${showDistance}:${format}`;
+  const layout = SHARE_LAYOUTS[format];
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +69,7 @@ export function ShareDialog({
     renderShareImage({
       ...input,
       distanceKm: showDistance ? distanceKm : null,
+      format,
     })
       .then((blob) => {
         if (cancelled) return;
@@ -123,10 +135,46 @@ export function ShareDialog({
         </DialogHeader>
 
         <div
-          className="relative mx-auto w-full max-w-[280px] overflow-hidden rounded-xl border border-border bg-muted sm:max-w-[320px]"
-          style={{
-            aspectRatio: `${SHARE_IMAGE_SIZE.width} / ${SHARE_IMAGE_SIZE.height}`,
-          }}
+          className="grid grid-cols-2 gap-2"
+          role="radiogroup"
+          aria-label="이미지 형식"
+        >
+          {FORMATS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="radio"
+              aria-checked={format === f.id}
+              onClick={() => {
+                setFormat(f.id);
+                setNotice(null);
+              }}
+              className={cn(
+                "rounded-xl border px-3 py-2 text-center transition-colors",
+                format === f.id
+                  ? "border-primary bg-primary/10"
+                  : "border-border hover:bg-muted",
+              )}
+            >
+              <span className="block text-sm font-semibold">
+                인스타그램 {f.label}
+              </span>
+              <span className="block text-[11px] text-muted-foreground">
+                {f.description}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div
+          className={cn(
+            "relative mx-auto w-full overflow-hidden rounded-xl border border-border bg-muted",
+            // 세로로 긴 스토리도 작은 화면에서 버튼이 밀려나지 않도록 높이 기준으로 줄인다.
+            format === "story"
+              ? "max-w-[min(200px,calc(42dvh*9/16))] sm:max-w-[min(230px,calc(48dvh*9/16))]"
+              : "max-w-[min(280px,calc(42dvh*4/5))] sm:max-w-[min(320px,calc(48dvh*4/5))]",
+          )}
+          style={{ aspectRatio: `${layout.width} / ${layout.height}` }}
         >
           {current?.url ? (
             // eslint-disable-next-line @next/next/no-img-element -- 기기에서 만든 blob 이미지
@@ -187,7 +235,9 @@ export function ShareDialog({
           {notice ??
             (file && !shareable
               ? "이 브라우저는 바로 공유를 지원하지 않아요. 저장한 이미지를 올려 주세요."
-              : "")}
+              : file && format === "story"
+                ? "공유하기 → Instagram 에서 '스토리'를 고르세요."
+                : "")}
         </p>
       </DialogContent>
     </Dialog>
