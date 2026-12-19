@@ -1,22 +1,20 @@
 "use client";
 
+import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import { LayerProvider } from "@astryxdesign/core/Layer";
+import koKR from "@astryxdesign/core/locales/ko-KR.generated.js";
 import { Theme } from "@astryxdesign/core/theme";
 import { defaultThemeSlug, themes } from "../astryx-themes";
-
-/**
- * 지도 아래에 떠 있는 버튼 줄(다음 여행지 뽑기·사진 등록)의 높이.
- * 알림이 그 버튼들을 가리지 않도록 그만큼 위에 띄운다.
- */
-const FLOATING_BAR_HEIGHT = 72;
 
 /** 앱 전체에 Astryx 테마(mapic: stone + Pretendard)를 적용한다. 라이트/다크는 OS 설정을 따른다. */
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <Theme theme={themes[defaultThemeSlug]}>
-      <LayerProvider toast={{ inset: { bottom: FLOATING_BAR_HEIGHT } }}>
-        {children}
-      </LayerProvider>
-    </Theme>
+    // Astryx 기본 문구(날짜 표기·닫기 등)도 한국어로 쓴다.
+    <InternationalizationProvider locale="ko-KR" messages={{ "ko-KR": koKR }}>
+      <Theme theme={themes[defaultThemeSlug]}>
+        {/* 알림은 위에 띄운다. 아래에는 뽑기·사진 등록 버튼과 바텀시트의 버튼들이 있다. */}
+        <LayerProvider toast={{ position: "topEnd" }}>{children}</LayerProvider>
+      </Theme>
+    </InternationalizationProvider>
   );
 }

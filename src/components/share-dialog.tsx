@@ -16,22 +16,35 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Download, ImageOff, Share2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import type { CountryMap } from "@/lib/geo/types";
+import {
+  cardFileName,
+  cardKey,
+  cardShareMessage,
+  cardText,
+  type ShareCard,
+} from "@/lib/share/cards";
 import {
   renderShareImage,
   SHARE_LAYOUTS,
   type ShareFormat,
-  type ShareImageInput,
 } from "@/lib/share/render-share-image";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/share/share-file";
-import { ResponsiveDialog } from "../responsive-dialog";
+import { ResponsiveDialog } from "./responsive-dialog";
+import type { AreaFill } from "./travel-map";
 
 interface ShareDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 거리 표시 여부와 이미지 형식은 이 대화상자에서 고른다. */
-  input: Omit<ShareImageInput, "distanceKm" | "format">;
-  /** 거주지가 없으면 null */
-  distanceKm: number | null;
+  map: CountryMap;
+  /** 지도와 같은 대표 사진 */
+  fills: Map<string, AreaFill>;
+  visitedCount: number;
+  /**
+   * 공유할 카드. 뽑기 카드의 distanceKm 는 넣을 수 있는 거리이고,
+   * 실제로 넣을지는 이 대화상자에서 고른다 (거주지가 없으면 null).
+   */
+  card: ShareCard;
 }
 
 const FORMATS: { id: ShareFormat; label: string; description: string }[] = [
@@ -50,6 +63,12 @@ function readHidePhotos() {
   }
 }
 
+const TITLES: Record<ShareCard["kind"], string> = {
+  draw: "결과 이미지 공유",
+  map: "내 여행 지도 공유",
+  level1: "시/도 기록 공유",
+};
+
 interface Rendered {
   key: string;
   file: File | null;
@@ -58,15 +77,18 @@ interface Rendered {
 }
 
 /**
- * 뽑기 결과 이미지 미리보기와 저장·공유.
+ * 공유 이미지(뽑기 결과·내 여행 지도·시/도 트로피) 미리보기와 저장·공유.
  * 이미지는 기기 안에서 만들어지고 어디에도 업로드되지 않는다.
  */
 export function ShareDialog({
   open,
   onOpenChange,
-  input,
-  distanceKm,
+  map,
+  fills,
+  visitedCount,
+  card: baseCard,
 }: ShareDialogProps) {
+  const distanceKm = baseCard.kind === "draw" ? baseCard.distanceKm : null;
   // 거리는 사는 곳을 짐작하게 할 수 있으므로 기본으로 숨긴다.
   const [showDistance, setShowDistance] = useState(false);
   const [hidePhotos, setHidePhotosState] = useState(readHidePhotos);
@@ -82,22 +104,20 @@ export function ShareDialog({
   const [rendered, setRendered] = useState<Rendered | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const fileName = `mapic-next-trip-${input.target.code}${
-    format === "story" ? "-story" : ""
-  }.png`;
-  const key = `${input.target.id}:${showDistance}:${format}:${hidePhotos}`;
+  const card: ShareCard =
+    baseCard.kind === "draw"
+      ? { ...baseCard, distanceKm: showDistance ? distanceKm : null }
+      : baseCard;
+  const fileName = cardFileName(card, format);
+  const key = `${cardKey(card)}:${format}:${hidePhotos}:${fills.size}`;
   const layout = SHARE_LAYOUTS[format];
+  const text = cardText(card, visitedCount, map.regions.length);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     let url: string | null = null;
-    renderShareImage({
-      ...input,
-      distanceKm: showDistance ? distanceKm : null,
-      format,
-      hidePhotos,
-    })
+    renderShareImage({ map, fills, card, visitedCount, format, hidePhotos })
       .then((blob) => {
         if (cancelled) return;
         url = URL.createObjectURL(blob);
@@ -117,7 +137,7 @@ export function ShareDialog({
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-    // input 은 열려 있는 동안 바뀌지 않는다 (뽑기 결과가 정해진 뒤에만 연다).
+    // 카드 내용·형식·사진 수가 key 에 들어 있다. 대표 사진 주소 같은 나머지는 열린 동안 바뀌지 않는다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, key]);
 
@@ -133,12 +153,11 @@ export function ShareDialog({
 
   const share = async () => {
     if (!file) return;
-    const { parentName, name } = input.target;
     try {
-      const result = await shareFile(file, {
-        title: "mapic 다음 여행지",
-        text: `다음 여행지는 ${parentName ?? ""} ${name}! 내 사진으로 채우는 여행 지도 mapic`,
-      });
+      const result = await shareFile(
+        file,
+        cardShareMessage(card, visitedCount),
+      );
       if (result === "shared") setNotice("공유했어요.");
     } catch {
       setNotice("공유하지 못했어요. 이미지 저장을 이용해 주세요.");
@@ -161,13 +180,13 @@ export function ShareDialog({
     <ResponsiveDialog
       isOpen={open}
       onOpenChange={handleOpenChange}
-      label="결과 이미지 공유"
+      label="이미지 공유"
       width={440}
       maxHeight="92dvh"
     >
       <VStack gap={4}>
         <DialogHeader
-          title="결과 이미지 공유"
+          title={TITLES[card.kind]}
           subtitle="이미지는 이 기기에서 만들어지고 어디에도 업로드되지 않아요."
           onOpenChange={handleOpenChange}
         />
@@ -204,7 +223,7 @@ export function ShareDialog({
                 // eslint-disable-next-line @next/next/no-img-element -- 기기에서 만든 blob 이미지
                 <img
                   src={current.url}
-                  alt={`다음 여행지 ${input.target.parentName ?? ""} ${input.target.name} 결과 이미지`}
+                  alt={`${text.kicker} ${text.parent ?? ""} ${text.title} 이미지`}
                   className="rounded-md border border-border"
                 />
               ) : (
@@ -212,7 +231,11 @@ export function ShareDialog({
                   {current?.error ? (
                     <VStack gap={2} hAlign="center">
                       <Icon icon={ImageOff} size="lg" color="error" />
-                      <Text type="supporting" color="secondary" justify="center">
+                      <Text
+                        type="supporting"
+                        color="secondary"
+                        justify="center"
+                      >
                         {current.error}
                       </Text>
                     </VStack>

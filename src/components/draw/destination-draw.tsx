@@ -16,6 +16,7 @@ import {
   Flag,
   RotateCcw,
   Share2,
+  Trophy,
   Volume2,
   VolumeX,
   X,
@@ -37,12 +38,12 @@ import {
   pickOne,
   type DrawRangeId,
 } from "@/lib/draw/draw";
-import type { CountryMap, RegionShape } from "@/lib/geo/types";
+import type { CountryMap, Level1Area, RegionShape } from "@/lib/geo/types";
 import type { TravelProfile } from "@/lib/travel/types";
 import type { AreaFill, TravelMapHandle } from "../travel-map";
 import { ResponsiveDialog } from "../responsive-dialog";
 import { HomeRegionPicker } from "./home-region-picker";
-import { ShareDialog } from "./share-dialog";
+import { ShareDialog } from "../share-dialog";
 import { SlotText } from "./slot-text";
 import { useDrawSound } from "./use-draw-sound";
 
@@ -71,6 +72,10 @@ interface DestinationDrawProps {
   onUpdateProfile: (patch: Partial<TravelProfile>) => Promise<void>;
   /** 뽑기 연출이 시작되거나 끝날 때 (다른 지도 위 UI 를 숨기는 데 쓴다) */
   onActiveChange: (active: boolean) => void;
+  /** 바깥(여행 기록)에서 "이 시/도의 남은 곳 뽑기"를 요청했을 때. 요청마다 새 객체. */
+  level1Request: { level1: Level1Area } | null;
+  /** "여기로 갈래요"로 도전을 정했을 때 */
+  onAccepted: (target: RegionShape) => void;
 }
 
 /**
@@ -86,9 +91,22 @@ export function DestinationDraw({
   profile,
   onUpdateProfile,
   onActiveChange,
+  level1Request,
+  onAccepted,
 }: DestinationDrawProps) {
   const [phase, setPhase] = useState<Phase>({ name: "idle" });
   const [range, setRange] = useState<DrawRangeId>("daytrip");
+  /** 이 시/도의 빈칸에서만 뽑는다 (시/도 완성 목표) */
+  const [level1, setLevel1] = useState<Level1Area | null>(null);
+  // 새 요청이 오면 그 시/도로 설정 화면을 연다 (렌더 중 이전 값과 비교하는 방식).
+  const [seenRequest, setSeenRequest] = useState(level1Request);
+  if (level1Request !== seenRequest) {
+    setSeenRequest(level1Request);
+    if (level1Request) {
+      setLevel1(level1Request.level1);
+      setPhase({ name: "setup" });
+    }
+  }
   const [rerollsLeft, setRerollsLeft] = useState(REROLLS_PER_DRAW);
   const [sharing, setSharing] = useState(false);
   const timers = useRef<number[]>([]);
@@ -117,7 +135,12 @@ export function DestinationDraw({
       });
     return result;
   }, [map.regions, visitedIds, home]);
-  const candidates = candidatesByRange[effectiveRange];
+  const candidates = level1
+    ? candidatesByRange.nationwide.filter((r) => r.parentId === level1.id)
+    : candidatesByRange[effectiveRange];
+  const rangeLabel = level1
+    ? level1.name
+    : DRAW_RANGES.find((r) => r.id === effectiveRange)!.label;
 
   const clearTimers = useCallback(() => {
     for (const t of timers.current) window.clearTimeout(t);
@@ -135,7 +158,9 @@ export function DestinationDraw({
     sound.land();
     // 결과 카드가 화면 아래를 가리므로, 지역이 카드 위 남는 영역 가운데에 오게 확대한다.
     schedule(650, () =>
-      mapRef.current?.focusArea(target, { insets: { bottom: RESULT_CARD_INSET } }),
+      mapRef.current?.focusArea(target, {
+        insets: { bottom: RESULT_CARD_INSET },
+      }),
     );
     schedule(900, () => setPhase({ name: "result", candidates: pool, target }));
   };
@@ -147,10 +172,16 @@ export function DestinationDraw({
     setPhase({ name: "spinning", candidates: pool, target });
     onActiveChange(true);
     const handle = mapRef.current;
-    // 근교·당일치기는 후보와 거주지가 모인 곳으로 확대해서 돌린다. 전국이면 전체 지도.
-    const view = drawViewBounds(pool, home, effectiveRange);
+    // 근교·당일치기는 후보와 거주지가 모인 곳, 시/도는 그 시/도로 확대해서 돌린다. 전국이면 전체 지도.
+    const view = level1
+      ? level1.bounds
+      : drawViewBounds(pool, home, effectiveRange);
     if (view)
-      handle?.focusBounds(view, { fill: 0.92, maxScale: 12, insets: { top: SPIN_CARD_INSET } });
+      handle?.focusBounds(view, {
+        fill: 0.92,
+        maxScale: 12,
+        insets: { top: SPIN_CARD_INSET },
+      });
     else handle?.reset();
     handle?.draw.start(pool.map((r) => r.id));
 
@@ -196,6 +227,7 @@ export function DestinationDraw({
       },
     });
     close();
+    onAccepted(target);
   };
 
   const busy = phase.name === "spinning" || phase.name === "result";
@@ -210,7 +242,10 @@ export function DestinationDraw({
             size="lg"
             elevation="high"
             icon={<Icon icon={Dices} />}
-            onClick={() => setPhase({ name: "setup" })}
+            onClick={() => {
+              setLevel1(null);
+              setPhase({ name: "setup" });
+            }}
           />
         </FloatingSlot>
       )}
@@ -228,44 +263,68 @@ export function DestinationDraw({
             onOpenChange={(open) => !open && setPhase({ name: "idle" })}
           />
 
-          <HomeRegionPicker
-            regions={map.regions}
-            home={home}
-            onChange={(next) => onUpdateProfile({ home: next })}
-          />
+          {level1 ? (
+            <Card variant="muted" padding={3}>
+              <HStack gap={2} vAlign="center">
+                <Icon icon={Trophy} color="accent" />
+                <VStack gap={0} width="100%">
+                  <Text weight="semibold">{level1.name} 완성 도전</Text>
+                  <Text type="supporting" color="secondary">
+                    이 시/도의 남은 빈칸에서만 뽑아요
+                  </Text>
+                </VStack>
+                <IconButton
+                  label="시/도 도전 해제"
+                  tooltip="거리로 뽑기"
+                  variant="ghost"
+                  size="sm"
+                  icon={<Icon icon={X} />}
+                  onClick={() => setLevel1(null)}
+                />
+              </HStack>
+            </Card>
+          ) : (
+            <HomeRegionPicker
+              regions={map.regions}
+              home={home}
+              onChange={(next) => onUpdateProfile({ home: next })}
+            />
+          )}
 
-          <SelectableCardGroup
-            label="어디까지 갈까요?"
-            description="우리 집에서 지역 중심까지의 직선거리예요."
-            value={effectiveRange}
-            onChange={(v: string) => setRange(v as DrawRangeId)}
-            controlClassName="grid! grid-cols-3 gap-2"
-          >
-            {DRAW_RANGES.map((r) => {
-              const disabled = !home && r.maxKm !== null;
-              return (
-                <SelectableCard
-                  key={r.id}
-                  value={r.id}
-                  label={r.label}
-                  isDisabled={disabled}
-                  padding={3}
-                >
-                  <VStack gap={0.5}>
-                    <Text weight="semibold">{r.label}</Text>
-                    <Text type="supporting" color="secondary">
-                      {r.description}
-                    </Text>
-                    <Text type="supporting" color="accent" hasTabularNumbers>
-                      {disabled
-                        ? "거주지 필요"
-                        : `빈칸 ${candidatesByRange[r.id].length}곳`}
-                    </Text>
-                  </VStack>
-                </SelectableCard>
-              );
-            })}
-          </SelectableCardGroup>
+          {!level1 && (
+            <SelectableCardGroup
+              label="어디까지 갈까요?"
+              description="우리 집에서 지역 중심까지의 직선거리예요."
+              value={effectiveRange}
+              onChange={(v: string) => setRange(v as DrawRangeId)}
+              controlClassName="grid! grid-cols-3 gap-2"
+            >
+              {DRAW_RANGES.map((r) => {
+                const disabled = !home && r.maxKm !== null;
+                return (
+                  <SelectableCard
+                    key={r.id}
+                    value={r.id}
+                    label={r.label}
+                    isDisabled={disabled}
+                    padding={3}
+                  >
+                    <VStack gap={0.5}>
+                      <Text weight="semibold">{r.label}</Text>
+                      <Text type="supporting" color="secondary">
+                        {r.description}
+                      </Text>
+                      <Text type="supporting" color="accent" hasTabularNumbers>
+                        {disabled
+                          ? "거주지 필요"
+                          : `빈칸 ${candidatesByRange[r.id].length}곳`}
+                      </Text>
+                    </VStack>
+                  </SelectableCard>
+                );
+              })}
+            </SelectableCardGroup>
+          )}
 
           {challenge && !visitedIds.has(challenge.id) && (
             <Card variant="muted" padding={2}>
@@ -330,7 +389,7 @@ export function DestinationDraw({
         <ResultCard
           target={phase.target}
           home={home}
-          rangeLabel={DRAW_RANGES.find((r) => r.id === effectiveRange)!.label}
+          rangeLabel={rangeLabel}
           rerollsLeft={phase.candidates.length > 1 ? rerollsLeft : 0}
           onAccept={() => accept(phase.target)}
           onShare={() => setSharing(true)}
@@ -348,20 +407,18 @@ export function DestinationDraw({
         <ShareDialog
           open={sharing}
           onOpenChange={setSharing}
-          input={{
-            map,
-            fills,
+          map={map}
+          fills={fills}
+          visitedCount={visitedIds.size}
+          card={{
+            kind: "draw",
             target: phase.target,
             candidateIds: new Set(phase.candidates.map((r) => r.id)),
-            rangeLabel: DRAW_RANGES.find((r) => r.id === effectiveRange)!
-              .label,
-            visitedCount: visitedIds.size,
-          }}
-          distanceKm={
-            home
+            rangeLabel,
+            distanceKm: home
               ? Math.round(distanceKm(home.center, phase.target.center))
-              : null
-          }
+              : null,
+          }}
         />
       )}
     </>
@@ -451,7 +508,9 @@ function ResultCard({
                 width="100%"
                 icon={<Icon icon={RotateCcw} />}
                 isDisabled={rerollsLeft <= 0}
-                tooltip={rerollsLeft <= 0 ? "다시 뽑기를 모두 썼어요" : undefined}
+                tooltip={
+                  rerollsLeft <= 0 ? "다시 뽑기를 모두 썼어요" : undefined
+                }
                 onClick={onReroll}
               />
               <Button

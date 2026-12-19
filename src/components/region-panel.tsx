@@ -15,7 +15,15 @@ import { SelectableCardGroup } from "@astryxdesign/core/SelectableCardGroup";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import { Crop, Flag, ImagePlus, MapPin, Trash2, X } from "lucide-react";
+import {
+  CalendarPlus,
+  Crop,
+  Flag,
+  ImagePlus,
+  MapPin,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { MapArea } from "@/lib/geo/types";
 import type { PhotoCrop } from "@/lib/travel/crop";
@@ -42,6 +50,8 @@ interface RegionPanelProps {
   onClear: () => Promise<void>;
   onUpload: () => void;
   onClose: () => void;
+  /** 도전 중인 곳을 캘린더 일정으로 추가 */
+  onAddToCalendar?: () => void;
 }
 
 type PhotoTab = "mine" | "samples";
@@ -58,6 +68,7 @@ export function RegionPanel({
   onClear,
   onUpload,
   onClose,
+  onAddToCalendar,
 }: RegionPanelProps) {
   const samples = useMemo(() => samplePhotosFor(area.id), [area.id]);
   const [pending, setPending] = useState<string | null>(
@@ -112,12 +123,28 @@ export function RegionPanel({
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Text color="secondary">{summary}</Text>
             {selection && (
-              <Badge label="방문" variant="success" icon={<Icon icon={MapPin} />} />
+              <Badge
+                label="방문"
+                variant="success"
+                icon={<Icon icon={MapPin} />}
+              />
             )}
             {isChallenge && (
-              <Badge label="도전 중" variant="info" icon={<Icon icon={Flag} />} />
+              <Badge
+                label="도전 중"
+                variant="info"
+                icon={<Icon icon={Flag} />}
+              />
             )}
           </HStack>
+          {isChallenge && onAddToCalendar && (
+            <Button
+              label="여행 날짜 캘린더에 추가"
+              size="sm"
+              icon={<Icon icon={CalendarPlus} />}
+              onClick={onAddToCalendar}
+            />
+          )}
         </VStack>
         <IconButton
           label="닫기"
@@ -128,7 +155,13 @@ export function RegionPanel({
       </HStack>
 
       {editing && selection && currentUrl ? (
-        <VStack gap={0} height="100%" minHeight={0} paddingInline={4} paddingBlockEnd={4}>
+        <VStack
+          gap={0}
+          height="100%"
+          minHeight={0}
+          paddingInline={4}
+          paddingBlockEnd={4}
+        >
           <CropEditor
             area={area}
             url={currentUrl}
@@ -163,13 +196,7 @@ export function RegionPanel({
             />
           </HStack>
 
-          <VStack
-            gap={3}
-            padding={4}
-            isScrollable
-            height="100%"
-            minHeight={0}
-          >
+          <VStack gap={3} padding={4} isScrollable height="100%" minHeight={0}>
             {area.kind === "group" && !selection && (
               <Banner
                 status="info"
@@ -240,9 +267,7 @@ export function RegionPanel({
                 onClick={() => setConfirmDelete(true)}
               />
             )}
-            {selection && (
-              <Button label="해제" clickAction={onClear} />
-            )}
+            {selection && <Button label="해제" clickAction={onClear} />}
             {selection && !dirty && (
               <Button
                 label="위치 조정"
@@ -276,7 +301,11 @@ export function RegionPanel({
         cancelLabel="취소"
         onAction={async () => {
           if (pending) await deletePhoto(pending);
-          setPending(selection?.photoId === pending ? null : (selection?.photoId ?? null));
+          setPending(
+            selection?.photoId === pending
+              ? null
+              : (selection?.photoId ?? null),
+          );
           setConfirmDelete(false);
         }}
       />

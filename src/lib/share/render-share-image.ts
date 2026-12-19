@@ -1,6 +1,7 @@
 import type { AreaFill } from "@/components/travel-map";
-import type { CountryMap, MapArea, RegionShape } from "@/lib/geo/types";
+import type { Bounds, CountryMap, MapArea, RegionShape } from "@/lib/geo/types";
 import { coverRect } from "@/lib/travel/crop";
+import { cardText, type CardText, type ShareCard } from "./cards";
 import { fitFontSize, fitInto, type Box } from "./layout";
 import { readShareColors, withAlpha, type ShareColors } from "./theme-colors";
 
@@ -47,11 +48,7 @@ export interface ShareImageInput {
   map: CountryMap;
   /** 지도와 같은 대표 사진 (영역 ID → 사진) */
   fills: Map<string, AreaFill>;
-  target: RegionShape;
-  candidateIds: Set<string>;
-  rangeLabel: string;
-  /** 거주지 위치가 드러날 수 있어 사용자가 켰을 때만 넣는다. */
-  distanceKm: number | null;
+  card: ShareCard;
   visitedCount: number;
   format: ShareFormat;
   /** 내 사진 대신 단색으로 칠한다 (사진을 보이고 싶지 않을 때). 사진은 불러오지도 않는다. */
@@ -62,10 +59,14 @@ export interface ShareImageInput {
  * 공유 이미지의 색. 렌더할 때마다 현재 Astryx 테마 토큰(라이트 모드)에서 읽는다.
  * 지역 경계선과 확대 원 배경은 페이지 배경색을 쓴다.
  */
-type Palette = ShareColors & { regionStroke: string; sea: string; visited: string };
+type Palette = ShareColors & {
+  regionStroke: string;
+  sea: string;
+  visited: string;
+};
 let C = {} as Palette;
 
-/** 뽑기 결과를 공유용 PNG 이미지로 그린다. 모든 작업은 브라우저 안에서 끝난다. */
+/** 공유 카드를 PNG 이미지로 그린다. 모든 작업은 브라우저 안에서 끝난다. */
 export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
   const layout = SHARE_LAYOUTS[input.format];
   const { width, height } = layout;
@@ -88,13 +89,24 @@ export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
     : await loadImages(input.fills);
   const font = fontFamily("--font-family-body");
   const headingFont = fontFamily("--font-family-heading");
-  await loadFonts(input, font, headingFont);
+  const text = cardText(
+    input.card,
+    input.visitedCount,
+    input.map.regions.length,
+  );
+  await loadFonts(text, font, headingFont);
 
   ctx.fillStyle = C.background;
   ctx.fillRect(0, 0, width, height);
 
-  drawMap(ctx, input, images, layout);
-  drawHeader(ctx, input, font, headingFont, layout);
+  const { card } = input;
+  if (card.kind === "draw") drawDrawMap(ctx, input, card, images, layout);
+  else if (card.kind === "map") drawWholeMap(ctx, input, images, layout);
+  else drawLevel1Map(ctx, input, card, images, layout);
+  const medal = card.kind === "level1" && card.visited === card.total;
+  drawHeader(ctx, text, font, headingFont, layout, medal ? MEDAL_SPACE : 0);
+  if (medal)
+    drawMedal(ctx, width - PAD - 78, layout.headerTop + 96, headingFont);
   drawFooter(ctx, input, font, headingFont, layout);
 
   return new Promise((resolve, reject) =>
@@ -111,13 +123,14 @@ export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
  * 화면에 아직 나오지 않은 글자는 받기 전이고, 캔버스는 받기를 기다려 주지 않는다.
  * 가변 글꼴이라 굵기마다 따로 받을 필요는 없다.
  */
-async function loadFonts(input: ShareImageInput, font: string, headingFont: string) {
+async function loadFonts(card: CardText, font: string, headingFont: string) {
   if (!document.fonts) return;
   const text = [
-    "다음 여행지 · 가본 곳 / 집에서 직선 약 km 빈칸 곳 중에서 뽑았어요 mapic 0123456789",
-    input.rangeLabel,
-    input.target.name,
-    input.target.parentName ?? "",
+    "가본 곳 / mapic 완성 0123456789",
+    card.kicker,
+    card.parent ?? "",
+    card.title,
+    card.sub,
   ].join(" ");
   try {
     await Promise.all([
@@ -164,13 +177,23 @@ interface View {
 }
 
 /** 지도를 주어진 배율·위치로 그린다. 전국 지도와 확대 원에 함께 쓴다. */
+interface LayerOptions {
+  /** 강조할 지역 (뽑힌 곳) */
+  target?: RegionShape;
+  /** 뽑기 후보 (빈칸을 조금 진하게) */
+  candidateIds?: Set<string>;
+  /** 이 시/도 밖은 흐리게 */
+  focusLevel1?: string;
+}
+
 function drawMapLayer(
   ctx: CanvasRenderingContext2D,
   input: ShareImageInput,
   images: Map<string, HTMLImageElement | null>,
   { scale, dx, dy }: View,
+  { target, candidateIds, focusLevel1 }: LayerOptions = {},
 ) {
-  const { map, fills, target, candidateIds } = input;
+  const { map, fills } = input;
   const px = (n: number) => n / scale;
 
   const photoOf = (id: string) => {
@@ -181,7 +204,22 @@ function drawMapLayer(
   /** 가본 곳(대표 사진이 있는 곳). 사진을 가리면 단색으로 칠한다. */
   const isVisited = (id: string) =>
     input.hidePhotos ? fills.has(id) : photoOf(id) !== null;
+  const level1OfGroup = new Map(
+    map.groups.map((g) => [
+      g.id,
+      map.regions.find((r) => r.id === g.memberIds[0])?.parentId ?? null,
+    ]),
+  );
+  const outside = (area: MapArea) =>
+    !!focusLevel1 &&
+    (area.kind === "region" ? area.parentId : level1OfGroup.get(area.id)) !==
+      focusLevel1;
   const paint = (area: MapArea, path: Path2D) => {
+    ctx.globalAlpha = outside(area) ? 0.3 : 1;
+    paintArea(area, path);
+    ctx.globalAlpha = 1;
+  };
+  const paintArea = (area: MapArea, path: Path2D) => {
     if (input.hidePhotos && fills.has(area.id)) {
       ctx.fillStyle = C.visited;
       ctx.fill(path);
@@ -201,7 +239,7 @@ function drawMapLayer(
       ctx.restore();
       return;
     }
-    ctx.fillStyle = candidateIds.has(area.id) ? C.candidate : C.unvisited;
+    ctx.fillStyle = candidateIds?.has(area.id) ? C.candidate : C.unvisited;
     ctx.fill(path);
   };
 
@@ -233,25 +271,123 @@ function drawMapLayer(
   ctx.lineWidth = px(1.6);
   ctx.stroke(new Path2D(map.level1Borders));
 
-  // 뽑힌 지역
-  const targetPath = new Path2D(target.path);
-  ctx.fillStyle = C.accent;
-  ctx.fill(targetPath);
-  ctx.strokeStyle = C.background;
-  ctx.lineWidth = px(2);
-  ctx.stroke(targetPath);
+  if (target) {
+    // 뽑힌 지역
+    const targetPath = new Path2D(target.path);
+    ctx.fillStyle = C.accent;
+    ctx.fill(targetPath);
+    ctx.strokeStyle = C.background;
+    ctx.lineWidth = px(2);
+    ctx.stroke(targetPath);
+  }
   ctx.restore();
 }
 
-function drawMap(
+/** 내 여행 지도 전체 */
+function drawWholeMap(
   ctx: CanvasRenderingContext2D,
   input: ShareImageInput,
   images: Map<string, HTMLImageElement | null>,
   layout: ShareLayout,
 ) {
-  const { map, target } = input;
+  drawMapLayer(
+    ctx,
+    input,
+    images,
+    fitInto(input.map.width, input.map.height, layout.mapBox),
+  );
+}
+
+/** 시/도 하나를 지도 칸에 꽉 차게 확대하고, 바깥은 흐리게 그린다. */
+function drawLevel1Map(
+  ctx: CanvasRenderingContext2D,
+  input: ShareImageInput,
+  card: Extract<ShareCard, { kind: "level1" }>,
+  images: Map<string, HTMLImageElement | null>,
+  layout: ShareLayout,
+) {
+  const [[x0, y0], [x1, y1]] = padBounds(card.level1.bounds, 0.08);
+  const fit = fitInto(x1 - x0, y1 - y0, layout.mapBox);
+  const view = {
+    scale: fit.scale,
+    dx: fit.dx - x0 * fit.scale,
+    dy: fit.dy - y0 * fit.scale,
+  };
+  const { x, y, width, height } = layout.mapBox;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, 36);
+  ctx.clip();
+  drawMapLayer(ctx, input, images, view, { focusLevel1: card.level1.id });
+  ctx.restore();
+}
+
+function padBounds([[x0, y0], [x1, y1]]: Bounds, ratio: number): Bounds {
+  const p = Math.max(x1 - x0, y1 - y0) * ratio;
+  return [
+    [x0 - p, y0 - p],
+    [x1 + p, y1 + p],
+  ];
+}
+
+/** 메달이 차지하는 가로 폭 (제목이 겹치지 않게 비운다) */
+const MEDAL_SPACE = 190;
+
+/** 시/도 완성 메달 */
+function drawMedal(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  font: string,
+) {
+  const r = 70;
+  ctx.save();
+  // 리본
+  ctx.fillStyle = withAlpha(C.accent, 0.75);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(x + side * 18, y + r * 0.6);
+    ctx.lineTo(x + side * 46, y + r + 46);
+    ctx.lineTo(x + side * 24, y + r + 34);
+    ctx.lineTo(x + side * 10, y + r + 54);
+    ctx.lineTo(x - side * 4, y + r * 0.7);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.shadowColor = C.shadow;
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 6;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = C.accent;
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.beginPath();
+  ctx.arc(x, y, r - 10, 0, Math.PI * 2);
+  ctx.strokeStyle = withAlpha(C.onAccent, 0.6);
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = C.onAccent;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `800 40px ${font}`;
+  ctx.fillText("완성", x, y + 2);
+  ctx.restore();
+}
+
+/** 뽑기 결과: 전국 지도 + 뽑힌 곳 확대 원 */
+function drawDrawMap(
+  ctx: CanvasRenderingContext2D,
+  input: ShareImageInput,
+  card: Extract<ShareCard, { kind: "draw" }>,
+  images: Map<string, HTMLImageElement | null>,
+  layout: ShareLayout,
+) {
+  const { map } = input;
+  const { target } = card;
+  const options = { target, candidateIds: card.candidateIds };
   const view = fitInto(map.width, map.height, layout.mapBox);
-  drawMapLayer(ctx, input, images, view);
+  drawMapLayer(ctx, input, images, view, options);
 
   const [cx, cy] = target.centroid;
   const tx = view.dx + cx * view.scale;
@@ -301,7 +437,7 @@ function drawMap(
   ctx.clip();
   ctx.fillStyle = C.sea;
   ctx.fillRect(inset.x - inset.r, inset.y - inset.r, inset.r * 2, inset.r * 2);
-  drawMapLayer(ctx, input, images, zoomed);
+  drawMapLayer(ctx, input, images, zoomed, options);
   ctx.restore();
 
   ctx.save();
@@ -325,10 +461,7 @@ function drawMap(
 function insetCircle(tx: number, ty: number, box: Box, r: number) {
   const right = box.x + box.width - r - 8;
   const x = tx < right - r - 24 ? right : box.x + r + 8;
-  const y = Math.min(
-    Math.max(ty, box.y + r + 8),
-    box.y + box.height - r - 8,
-  );
+  const y = Math.min(Math.max(ty, box.y + r + 8), box.y + box.height - r - 8);
   return { x, y, r };
 }
 
@@ -363,9 +496,23 @@ function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.shadowOffsetY = 4;
   ctx.beginPath();
   ctx.moveTo(x, y - 4);
-  ctx.bezierCurveTo(x - 8, hy + head * 0.9, x - head, hy + head * 0.5, x - head, hy);
+  ctx.bezierCurveTo(
+    x - 8,
+    hy + head * 0.9,
+    x - head,
+    hy + head * 0.5,
+    x - head,
+    hy,
+  );
   ctx.arc(x, hy, head, Math.PI, 0);
-  ctx.bezierCurveTo(x + head, hy + head * 0.5, x + 8, hy + head * 0.9, x, y - 4);
+  ctx.bezierCurveTo(
+    x + head,
+    hy + head * 0.5,
+    x + 8,
+    hy + head * 0.9,
+    x,
+    y - 4,
+  );
   ctx.closePath();
   ctx.fillStyle = C.accent;
   ctx.fill();
@@ -383,45 +530,44 @@ function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number) {
 
 function drawHeader(
   ctx: CanvasRenderingContext2D,
-  input: ShareImageInput,
+  text: CardText,
   font: string,
   headingFont: string,
   { width, headerTop: top }: ShareLayout,
+  /** 오른쪽에 메달 자리를 비운다 */
+  reserveRight = 0,
 ) {
-  const { target, rangeLabel, distanceKm, candidateIds } = input;
   const maxWidth = width - PAD * 2;
+  const titleWidth = maxWidth - reserveRight;
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
 
   ctx.fillStyle = C.accent;
   ctx.font = `700 30px ${font}`;
-  ctx.fillText(`다음 여행지 · ${rangeLabel}`, PAD, top);
+  ctx.fillText(text.kicker, PAD, top);
 
-  if (target.parentName) {
+  if (text.parent) {
     ctx.fillStyle = C.muted;
     ctx.font = `500 40px ${font}`;
-    ctx.fillText(target.parentName, PAD, top + 76);
+    ctx.fillText(text.parent, PAD, top + 76);
   }
 
-  const nameSize = fitFontSize(
+  const titleSize = fitFontSize(
     (size) => {
       ctx.font = `800 ${size}px ${headingFont}`;
-      return ctx.measureText(target.name).width;
+      return ctx.measureText(text.title).width;
     },
-    maxWidth,
+    titleWidth,
     112,
     56,
   );
   ctx.fillStyle = C.foreground;
-  ctx.font = `800 ${nameSize}px ${headingFont}`;
-  ctx.fillText(target.name, PAD - 4, top + 186);
+  ctx.font = `800 ${titleSize}px ${headingFont}`;
+  ctx.fillText(text.title, PAD - 4, top + 186);
 
-  const parts = [];
-  if (distanceKm !== null) parts.push(`집에서 직선 약 ${distanceKm}km`);
-  parts.push(`빈칸 ${candidateIds.size}곳 중에서 뽑았어요`);
   ctx.fillStyle = C.muted;
   ctx.font = `500 32px ${font}`;
-  ctx.fillText(parts.join(" · "), PAD, top + 250, maxWidth);
+  ctx.fillText(text.sub, PAD, top + 250, maxWidth);
 }
 
 function drawFooter(

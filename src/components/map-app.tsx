@@ -15,18 +15,40 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
-import { Flag, ImagePlus, MapPinOff, PartyPopper } from "lucide-react";
+import {
+  CalendarPlus,
+  Flag,
+  ImagePlus,
+  MapPinOff,
+  PartyPopper,
+  Share2,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_COUNTRY } from "@/lib/geo/countries";
 import { loadCountryMap } from "@/lib/geo/load";
-import type { CountryMap, MapArea } from "@/lib/geo/types";
+import type {
+  CountryMap,
+  Level1Area,
+  MapArea,
+  RegionShape,
+} from "@/lib/geo/types";
+import type { ShareCard } from "@/lib/share/cards";
+import {
+  level1Progress,
+  milestoneOf,
+  newlyCompleted,
+  type Level1Progress,
+} from "@/lib/travel/progress";
 import type { RegionSelection } from "@/lib/travel/types";
 import { useTravel } from "@/lib/travel/use-travel";
 import { DestinationDraw } from "./draw/destination-draw";
+import { Level1Celebration } from "./level1-celebration";
 import { RegionPanel } from "./region-panel";
 import { DESKTOP_QUERY, useIsDesktop } from "./responsive-dialog";
 import { TravelMap, type AreaFill, type TravelMapHandle } from "./travel-map";
+import { ShareDialog } from "./share-dialog";
 import { TravelStats } from "./travel-stats";
+import { TripCalendarDialog } from "./trip-calendar-dialog";
 import { UploadDialog } from "./upload-dialog";
 
 /** BottomSheet height="capped" 의 높이 (62dvh) */
@@ -41,6 +63,11 @@ export function MapApp() {
   const [drawing, setDrawing] = useState(false);
   const mapRef = useRef<TravelMapHandle>(null);
   const travel = useTravel();
+  const [shareCard, setShareCard] = useState<ShareCard | null>(null);
+  const [calendarFor, setCalendarFor] = useState<RegionShape | null>(null);
+  const [drawRequest, setDrawRequest] = useState<{ level1: Level1Area } | null>(
+    null,
+  );
 
   useEffect(() => {
     loadCountryMap(DEFAULT_COUNTRY)
@@ -100,6 +127,72 @@ export function MapApp() {
       if (selectionByRegion.has(r.id)) ids.add(r.id);
     return ids;
   }, [map, selectionByRegion]);
+
+  /** 시/도별 진행. 지도와 저장된 기록을 모두 불러오기 전에는 null */
+  const progress = useMemo(
+    () =>
+      map && travel.ready ? level1Progress(map.regions, visitedIds) : null,
+    [map, travel.ready, visitedIds],
+  );
+  const level1ById = useMemo(
+    () => new Map((map?.level1 ?? []).map((a) => [a.id, a])),
+    [map],
+  );
+  const shareLevel1 = useCallback(
+    (p: Level1Progress) => {
+      const area = level1ById.get(p.id);
+      if (area)
+        setShareCard({
+          kind: "level1",
+          level1: area,
+          visited: p.visited,
+          total: p.total,
+        });
+    },
+    [level1ById],
+  );
+  const shareMap = useCallback(
+    () =>
+      setShareCard({
+        kind: "map",
+        completedLevel1: progress?.filter((p) => p.completed).length ?? 0,
+      }),
+    [progress],
+  );
+
+  // 사진을 채워 시/도를 새로 완성하면 축하한다. 처음 불러올 때는 축하하지 않는다.
+  const [celebrating, setCelebrating] = useState<Level1Progress | null>(null);
+  const [seenProgress, setSeenProgress] = useState(progress);
+  if (progress !== seenProgress) {
+    setSeenProgress(progress);
+    if (seenProgress && progress) {
+      const done = newlyCompleted(seenProgress, progress);
+      if (done.length > 0) setCelebrating(done[0]);
+    }
+  }
+
+  // 방문 수가 기념 단계(10곳, 30곳 …)를 넘으면 알리고 지도 공유를 권한다.
+  const lastVisited = useRef<number | null>(null);
+  useEffect(() => {
+    if (!progress || !map) return;
+    const count = visitedIds.size;
+    const before = lastVisited.current;
+    lastVisited.current = count;
+    if (before === null || count <= before) return;
+    const { reached } = milestoneOf(count, map.regions.length);
+    if (reached === null || reached <= before) return;
+    showToast({
+      body: `가본 곳 ${reached}곳을 채웠어요!`,
+      endContent: (
+        <Button
+          label="지도 공유"
+          size="sm"
+          icon={<Icon icon={Share2} />}
+          onClick={shareMap}
+        />
+      ),
+    });
+  }, [progress, map, visitedIds, showToast, shareMap]);
 
   const selected = useMemo<MapArea | null>(
     () =>
@@ -186,6 +279,11 @@ export function MapApp() {
       onClear={() => travel.clearRepresentative(selected.id)}
       onUpload={() => setUploadOpen(true)}
       onClose={() => setSelectedId(null)}
+      onAddToCalendar={
+        challenge && challenge.id === selected.id
+          ? () => setCalendarFor(challenge)
+          : undefined
+      }
     />
   );
 
@@ -198,22 +296,32 @@ export function MapApp() {
             <TopNavHeading
               heading="mapic"
               subheading={
-                isDesktop ? "내가 여행한 지역을 내 사진으로 채워가는 지도" : undefined
+                isDesktop
+                  ? "내가 여행한 지역을 내 사진으로 채워가는 지도"
+                  : undefined
               }
             />
           }
           endContent={
             <HStack gap={3} vAlign="center">
-              {map && (
+              {map && progress && (
                 <TravelStats
-                  regions={map.regions}
-                  level1={map.level1}
-                  visitedIds={visitedIds}
+                  totalRegions={map.regions.length}
+                  visitedCount={visitedIds.size}
                   photoCount={photos.length}
+                  progress={progress}
                   isCompact={!isDesktop}
-                  onFocusLevel1={(area) =>
-                    mapRef.current?.focusBounds(area.bounds, { maxScale: 6 })
-                  }
+                  onFocusLevel1={(id) => {
+                    const area = level1ById.get(id);
+                    if (area)
+                      mapRef.current?.focusBounds(area.bounds, { maxScale: 6 });
+                  }}
+                  onShareMap={shareMap}
+                  onShareLevel1={shareLevel1}
+                  onDrawLevel1={(p) => {
+                    const area = level1ById.get(p.id);
+                    if (area) setDrawRequest({ level1: area });
+                  }}
                 />
               )}
               {isDesktop && (
@@ -303,6 +411,20 @@ export function MapApp() {
                   setDrawing(active);
                   if (active) setSelectedId(null);
                 }}
+                level1Request={drawRequest}
+                onAccepted={(target) =>
+                  showToast({
+                    body: `${target.name}, 다녀와서 사진으로 채워 주세요!`,
+                    endContent: (
+                      <Button
+                        label="캘린더에 추가"
+                        size="sm"
+                        icon={<Icon icon={CalendarPlus} />}
+                        onClick={() => setCalendarFor(target)}
+                      />
+                    ),
+                  })
+                }
               />
             )}
             {!drawing && !isDesktop && (
@@ -366,6 +488,31 @@ export function MapApp() {
                   : `사진 ${added.length}장을 등록했어요`,
             });
           }}
+        />
+      )}
+      {map && shareCard && (
+        <ShareDialog
+          open
+          onOpenChange={(open) => !open && setShareCard(null)}
+          map={map}
+          fills={fills}
+          visitedCount={visitedIds.size}
+          card={shareCard}
+        />
+      )}
+      <Level1Celebration
+        progress={celebrating}
+        onClose={() => setCelebrating(null)}
+        onShare={(p) => {
+          setCelebrating(null);
+          shareLevel1(p);
+        }}
+      />
+      {calendarFor && (
+        <TripCalendarDialog
+          open
+          onOpenChange={(open) => !open && setCalendarFor(null)}
+          region={calendarFor}
         />
       )}
     </AppShell>
