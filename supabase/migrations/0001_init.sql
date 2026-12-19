@@ -1,4 +1,6 @@
 -- mapic 초기 스키마 (Phase 2 ~ 4 에서 사용)
+-- 초안: Phase 2 를 시작할 때 docs/phase-2-storage-and-sharing.md 의 변경(객체 키, 좌표 삭제,
+-- content_hash, 함께 쓰는 지도)을 반영한 마이그레이션을 새로 만든다.
 -- 이미지 파일은 Cloudflare R2 에 저장하고, DB 에는 URL/키만 저장한다.
 --   R2: users/{userId}/photos/{photoId}/original.webp
 --       users/{userId}/photos/{photoId}/thumbnail.webp
