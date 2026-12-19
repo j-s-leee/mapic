@@ -85,8 +85,6 @@ const MAX_ZOOM = 40;
  */
 const DETAIL_MIN_SCREEN_SCALE = 2.5;
 const LABEL_FONT_PX = 11;
-/** 줌하는 중 선 두께·글자 크기를 다시 맞추는 배율 변화 (log, 약 25%) */
-const RESTYLE_DRIFT = Math.log(1.25);
 
 /**
  * 지역 이름이 영역 안에 들어갈 만큼 확대됐을 때만 표시해 겹침을 줄인다.
@@ -112,7 +110,7 @@ function labelMinScale(name: string, bounds: Bounds) {
  *  - detail:   그룹을 구성 지역으로 나눠 표시
  */
 /**
- * SVG 요소 크기와 viewBox 의 관계 (preserveAspectRatio="xMidYMid meet").
+ * 지도 영역 크기와 viewBox 의 관계 (preserveAspectRatio="xMidYMid meet").
  * 줌 이벤트마다 clientWidth 를 읽으면 레이아웃이 강제되므로 크기가 바뀔 때만 잰다.
  */
 interface Frame {
@@ -125,9 +123,13 @@ interface Frame {
   offsetY: number;
 }
 
-function measureFrame(svg: SVGSVGElement, mapWidth: number, mapHeight: number): Frame {
-  const width = svg.clientWidth || 1;
-  const height = svg.clientHeight || 1;
+function measureFrame(
+  stage: HTMLElement,
+  mapWidth: number,
+  mapHeight: number,
+): Frame {
+  const width = stage.clientWidth || 1;
+  const height = stage.clientHeight || 1;
   const fit = Math.min(width / mapWidth, height / mapHeight);
   return {
     width,
@@ -138,45 +140,68 @@ function measureFrame(svg: SVGSVGElement, mapWidth: number, mapHeight: number): 
   };
 }
 
-/** 화면 좌표 → viewBox 좌표 */
-const toViewBox = (f: Frame, x: number, y: number): [number, number] => [
-  (x - f.offsetX) / f.fit,
-  (y - f.offsetY) / f.fit,
+/** viewBox 좌표 → 줌하지 않았을 때의 화면 좌표 */
+const toScreen = (f: Frame, x: number, y: number): [number, number] => [
+  f.offsetX + x * f.fit,
+  f.offsetY + y * f.fit,
 ];
+
+/**
+ * 줌 상태(화면 px 기준 변환)를 SVG 안 <g> 의 transform(viewBox 단위)으로 바꾼다.
+ * 화면 = Z(offset + fit·p) = offset + fit·(G(p)) 를 풀면 G.k = Z.k, G.t = (Z.k·offset + Z.t − offset) / fit.
+ */
+function toViewBoxTransform(f: Frame, z: ZoomTransform) {
+  return `translate(${(z.k * f.offsetX + z.x - f.offsetX) / f.fit},${
+    (z.k * f.offsetY + z.y - f.offsetY) / f.fit
+  }) scale(${z.k})`;
+}
+
+/**
+ * 손가락으로 줌하는 동안에는 SVG 를 다시 그리지 않고, 마지막으로 그린 그림을 GPU 에서
+ * 확대·이동만 한다(CSS transform). 배율이 이만큼 벌어지면 흐려지므로 중간에 한 번 다시 그린다.
+ */
+const MAX_GESTURE_RATIO = 2.5;
 
 export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
   function TravelMap(
     { map, fills, selectedId, challengeId, isControlsHidden, onSelect },
     ref,
   ) {
+    const stageRef = useRef<HTMLDivElement>(null);
     const svgRef = useRef<SVGSVGElement>(null);
+    /** 줌하는 동안 CSS transform 으로 옮기는 레이어 (SVG 를 감싼다) */
+    const layerRef = useRef<HTMLDivElement>(null);
     const viewportRef = useRef<SVGGElement>(null);
     const labelsRef = useRef<SVGGElement>(null);
     const litRef = useRef<SVGPathElement>(null);
-    const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
+    const zoomRef = useRef<ZoomBehavior<HTMLDivElement, unknown> | null>(null);
     const [hovered, setHovered] = useState<MapArea | null>(null);
     const hasFinePointer = useMediaQuery("(pointer: fine)", true);
 
     const frameRef = useRef<Frame | null>(null);
 
     useEffect(() => {
+      const stage = stageRef.current;
       const svg = svgRef.current;
-      if (!svg) return;
+      const layer = layerRef.current;
+      if (!stage || !svg || !layer) return;
       const frame = () =>
-        (frameRef.current ??= measureFrame(svg, map.width, map.height));
+        (frameRef.current ??= measureFrame(stage, map.width, map.height));
 
       let lastZoom = "";
-      /** --px 를 마지막으로 맞춘 화면 배율 */
-      let styledScale = 0;
-      const apply = (t: ZoomTransform, settled = false) => {
-        viewportRef.current?.setAttribute("transform", t.toString());
-        // viewBox → 화면 픽셀 배율까지 반영해 화면 기준으로 판단한다.
-        const screenScale = t.k * frame().fit;
-        // 선 두께·글자 크기(--px)를 바꾸면 지도의 모든 요소 스타일을 다시 계산하므로
-        // 줌하는 동안에는 배율이 크게 달라졌을 때만, 끝나면 정확히 맞춘다.
-        const drift = Math.abs(Math.log(screenScale / styledScale));
-        if (!(settled ? drift > 0.001 : drift > RESTYLE_DRIFT)) return;
-        styledScale = screenScale;
+      /** SVG 를 마지막으로 다시 그린 줌 상태. 줌하는 중에는 이것과의 차이만 CSS 로 옮긴다. */
+      let rendered: ZoomTransform | null = null;
+
+      /** 현재 줌 상태로 SVG 를 다시 그린다 (선 두께·글자 크기·이름 표시 포함). */
+      const render = (z: ZoomTransform) => {
+        rendered = z;
+        const f = frame();
+        layer.style.transform = "";
+        viewportRef.current?.setAttribute(
+          "transform",
+          toViewBoxTransform(f, z),
+        );
+        const screenScale = z.k * f.fit;
         svg.style.setProperty("--px", `${1 / screenScale}px`);
         const zoomLevel =
           screenScale >= DETAIL_MIN_SCREEN_SCALE ? "detail" : "overview";
@@ -191,45 +216,63 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
         }
       };
 
-      // 지도 둘레에 여유를 둬, 가장자리 지역(제주 등)도 시트·카드에 가리지 않는 곳까지 옮길 수 있게 한다.
-      const padX = map.width * 0.25;
-      const padY = map.height * 0.5;
-      const behavior = zoom<SVGSVGElement, unknown>()
+      /** 마지막으로 그린 그림을 현재 줌 상태로 옮긴다 (합성만, 다시 그리지 않음). */
+      const move = (z: ZoomTransform) => {
+        if (!rendered) return render(z);
+        const ratio = z.k / rendered.k;
+        if (ratio > MAX_GESTURE_RATIO || ratio < 1 / MAX_GESTURE_RATIO)
+          return render(z);
+        layer.style.transform = `translate(${z.x - ratio * rendered.x}px,${
+          z.y - ratio * rendered.y
+        }px) scale(${ratio})`;
+      };
+
+      const behavior = zoom<HTMLDivElement, unknown>()
         .scaleExtent([1, MAX_ZOOM])
-        // 기본값(viewBox)이 아닌 실제로 보이는 화면 전체를 기준으로 이동 범위를 정한다.
-        // 세로 화면에서는 viewBox 위아래로 남는 공간까지 지도로 쓸 수 있다.
-        .extent(() => {
-          const f = frame();
-          return [toViewBox(f, 0, 0), toViewBox(f, f.width, f.height)];
-        })
-        .translateExtent([
-          [-padX, -padY],
-          [map.width + padX, map.height + padY],
-        ])
-        .on("zoom", (event) => apply(event.transform))
-        .on("end", (event) => apply(event.transform, true));
+        .on("zoom", (event) => move(event.transform))
+        .on("end", (event) => render(event.transform));
+      // 지도 둘레에 여유를 둬, 가장자리 지역(제주 등)도 시트·카드에 가리지 않는 곳까지 옮길 수 있게 한다.
+      // 범위는 화면 px 이므로 지도 영역 크기가 바뀌면 다시 정한다.
+      const updateExtent = () => {
+        const f = frame();
+        const padX = map.width * 0.25;
+        const padY = map.height * 0.5;
+        behavior.translateExtent([
+          toScreen(f, -padX, -padY),
+          toScreen(f, map.width + padX, map.height + padY),
+        ]);
+      };
+      updateExtent();
       zoomRef.current = behavior;
-      select(svg).call(behavior).on("dblclick.zoom", null);
-      apply(zoomTransform(svg), true);
+      select(stage).call(behavior).on("dblclick.zoom", null);
+      render(zoomTransform(stage));
 
       // 패널이 열리고 닫혀 지도 크기가 바뀌어도 줌 단계를 다시 계산한다.
       const observer = new ResizeObserver(() => {
-        frameRef.current = measureFrame(svg, map.width, map.height);
-        apply(zoomTransform(svg), true);
+        frameRef.current = measureFrame(stage, map.width, map.height);
+        updateExtent();
+        render(zoomTransform(stage));
       });
-      observer.observe(svg);
+      observer.observe(stage);
       return () => {
         observer.disconnect();
-        select(svg).on(".zoom", null);
+        select(stage).on(".zoom", null);
       };
     }, [map.width, map.height]);
 
     const focusBounds = useCallback(
-      (bounds: Bounds, { maxScale = 16, fill = 0.5, insets }: FocusOptions = {}) => {
-        const svg = svgRef.current;
+      (
+        bounds: Bounds,
+        { maxScale = 16, fill = 0.5, insets }: FocusOptions = {},
+      ) => {
+        const stage = stageRef.current;
         const behavior = zoomRef.current;
-        if (!svg || !behavior) return;
-        const f = (frameRef.current ??= measureFrame(svg, map.width, map.height));
+        if (!stage || !behavior) return;
+        const f = (frameRef.current ??= measureFrame(
+          stage,
+          map.width,
+          map.height,
+        ));
         const [[x0, y0], [x1, y1]] = bounds;
         const top = insets?.top ?? 0;
         const bottom = insets?.bottom ?? 0;
@@ -241,42 +284,45 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
             maxScale,
             fill /
               Math.max(
-                (x1 - x0) / (f.width / f.fit),
-                (y1 - y0) / (visibleHeight / f.fit),
+                ((x1 - x0) * f.fit) / f.width,
+                ((y1 - y0) * f.fit) / visibleHeight,
               ),
           ),
         );
-        const [cx, cy] = toViewBox(
-          f,
-          f.width / 2,
-          Math.min(top, f.height - visibleHeight) + visibleHeight / 2,
-        );
+        const [bx, by] = toScreen(f, (x0 + x1) / 2, (y0 + y1) / 2);
         const t = zoomIdentity
-          .translate(cx, cy)
+          .translate(
+            f.width / 2,
+            Math.min(top, f.height - visibleHeight) + visibleHeight / 2,
+          )
           .scale(scale)
-          .translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
-        select(svg).transition().duration(650).call(behavior.transform, t);
+          .translate(-bx, -by);
+        select(stage).transition().duration(650).call(behavior.transform, t);
       },
       [map.width, map.height],
     );
 
     const focusArea = useCallback(
-      (area: MapArea, options?: FocusOptions) => focusBounds(area.bounds, options),
+      (area: MapArea, options?: FocusOptions) =>
+        focusBounds(area.bounds, options),
       [focusBounds],
     );
 
     const zoomBy = useCallback((factor: number) => {
-      const svg = svgRef.current;
+      const stage = stageRef.current;
       const behavior = zoomRef.current;
-      if (!svg || !behavior) return;
-      select(svg).transition().duration(250).call(behavior.scaleBy, factor);
+      if (!stage || !behavior) return;
+      select(stage).transition().duration(250).call(behavior.scaleBy, factor);
     }, []);
 
     const reset = useCallback(() => {
-      const svg = svgRef.current;
+      const stage = stageRef.current;
       const behavior = zoomRef.current;
-      if (!svg || !behavior) return;
-      select(svg).transition().duration(500).call(behavior.transform, zoomIdentity);
+      if (!stage || !behavior) return;
+      select(stage)
+        .transition()
+        .duration(500)
+        .call(behavior.transform, zoomIdentity);
     }, []);
 
     const draw = useMemo(() => {
@@ -295,7 +341,8 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
           if (!svg) return;
           clear("data-candidate");
           clear("data-landed");
-          for (const id of candidateIds) regionEl(id)?.setAttribute("data-candidate", "");
+          for (const id of candidateIds)
+            regionEl(id)?.setAttribute("data-candidate", "");
           svg.dataset.draw = "spinning";
         },
         light(regionId: string | null) {
@@ -336,56 +383,77 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
       : null;
 
     return (
-      <div className="relative h-full w-full">
-        <svg
-          ref={svgRef}
-          viewBox={`0 0 ${map.width} ${map.height}`}
-          preserveAspectRatio="xMidYMid meet"
-          className="travel-map h-full w-full touch-none select-none"
-          data-zoom="overview"
-          role="img"
-          aria-label="여행 지도"
-          onClick={(e) => {
-            if (e.target === svgRef.current) onSelect(null);
-          }}
-        >
-          <defs>
-            <filter id="selected-shadow" x="-50%" y="-50%" width="200%" height="200%">
-              <feDropShadow dx="0" dy="1" stdDeviation="2" floodColor="#000" floodOpacity="0.35" />
-            </filter>
-          </defs>
-          <g ref={viewportRef}>
-            <AreasLayer
-              className="regions-layer"
-              areas={map.regions}
-              fills={fills}
-              onSelect={onSelect}
-              onHover={setHovered}
-            />
-            <AreasLayer
-              className="groups-layer"
-              areas={map.groups}
-              fills={fills}
-              onSelect={onSelect}
-              onHover={setHovered}
-            />
-            <path className="level1-borders" d={map.level1Borders} />
-            <path className="country-outline" d={map.outline} />
-            <path ref={litRef} className="draw-lit" d="" />
-            {challenge && (
-              <path key={`challenge-${challenge.id}`} className="region-challenge" d={challenge.path} />
-            )}
-            {selected && (
-              <path
-                key={`selected-${selected.id}`}
-                className="region-selected"
-                d={selected.path}
-                filter="url(#selected-shadow)"
+      <div
+        ref={stageRef}
+        className="relative h-full w-full touch-none select-none overflow-hidden"
+      >
+        <div ref={layerRef} className="map-layer absolute inset-0">
+          <svg
+            ref={svgRef}
+            viewBox={`0 0 ${map.width} ${map.height}`}
+            preserveAspectRatio="xMidYMid meet"
+            className="travel-map h-full w-full"
+            data-zoom="overview"
+            role="img"
+            aria-label="여행 지도"
+            onClick={(e) => {
+              if (e.target === svgRef.current) onSelect(null);
+            }}
+          >
+            <defs>
+              <filter
+                id="selected-shadow"
+                x="-50%"
+                y="-50%"
+                width="200%"
+                height="200%"
+              >
+                <feDropShadow
+                  dx="0"
+                  dy="1"
+                  stdDeviation="2"
+                  floodColor="#000"
+                  floodOpacity="0.35"
+                />
+              </filter>
+            </defs>
+            <g ref={viewportRef}>
+              <AreasLayer
+                className="regions-layer"
+                areas={map.regions}
+                fills={fills}
+                onSelect={onSelect}
+                onHover={setHovered}
               />
-            )}
-            <RegionLabels ref={labelsRef} regions={map.regions} />
-          </g>
-        </svg>
+              <AreasLayer
+                className="groups-layer"
+                areas={map.groups}
+                fills={fills}
+                onSelect={onSelect}
+                onHover={setHovered}
+              />
+              <path className="level1-borders" d={map.level1Borders} />
+              <path className="country-outline" d={map.outline} />
+              <path ref={litRef} className="draw-lit" d="" />
+              {challenge && (
+                <path
+                  key={`challenge-${challenge.id}`}
+                  className="region-challenge"
+                  d={challenge.path}
+                />
+              )}
+              {selected && (
+                <path
+                  key={`selected-${selected.id}`}
+                  className="region-selected"
+                  d={selected.path}
+                  filter="url(#selected-shadow)"
+                />
+              )}
+              <RegionLabels ref={labelsRef} regions={map.regions} />
+            </g>
+          </svg>
+        </div>
 
         <div className="pointer-events-none absolute left-3 top-3 min-h-8">
           {hovered && (
@@ -461,7 +529,8 @@ const AreasLayer = memo(function AreasLayer({
       {areas.map((a) => {
         const fill = fills.get(a.id);
         const clipId = `clip-${a.id}`;
-        const rect = fill && coverRect(a.bounds, fill.width, fill.height, fill.crop);
+        const rect =
+          fill && coverRect(a.bounds, fill.width, fill.height, fill.crop);
         return (
           <g
             key={a.id}
@@ -507,24 +576,23 @@ const AreasLayer = memo(function AreasLayer({
  * hover 등으로 지도가 다시 그려져도 250여 개 text 를 다시 만들지 않게 memo 로 분리한다.
  */
 const RegionLabels = memo(
-  forwardRef<SVGGElement, { regions: CountryMap["regions"] }>(function RegionLabels(
-    { regions },
-    ref,
-  ) {
-    return (
-      <g ref={ref} className="region-labels">
-        {regions.map((r) => (
-          <text
-            key={r.id}
-            x={r.centroid[0]}
-            y={r.centroid[1]}
-            data-min-scale={labelMinScale(r.name, r.bounds)}
-            style={{ display: "none" }}
-          >
-            {r.name}
-          </text>
-        ))}
-      </g>
-    );
-  }),
+  forwardRef<SVGGElement, { regions: CountryMap["regions"] }>(
+    function RegionLabels({ regions }, ref) {
+      return (
+        <g ref={ref} className="region-labels">
+          {regions.map((r) => (
+            <text
+              key={r.id}
+              x={r.centroid[0]}
+              y={r.centroid[1]}
+              data-min-scale={labelMinScale(r.name, r.bounds)}
+              style={{ display: "none" }}
+            >
+              {r.name}
+            </text>
+          ))}
+        </g>
+      );
+    },
+  ),
 );

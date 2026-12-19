@@ -38,6 +38,19 @@
 
 /* ---------- 여행 지도 ---------- */
 
+/*
+ * 줌·이동하는 동안 travel-map.tsx 가 SVG 를 다시 그리지 않고 CSS transform 으로 옮긴다.
+ * 별도 레이어로 두어 GPU 가 합성만 하게 하고, 화면 밖 부분도 그려 둬서 끌어올 때 빈칸이 보이지 않게 한다.
+ * (바깥 지도 영역이 overflow: hidden 으로 자른다)
+ */
+.map-layer {
+  transform-origin: 0 0;
+  will-change: transform;
+}
+svg.travel-map {
+  overflow: visible;
+}
+
 .travel-map .region {
   cursor: pointer;
 }
