@@ -207,6 +207,7 @@ export function MapApp() {
               map={map}
               mapRef={mapRef}
               visitedIds={visitedIds}
+              fills={fills}
               profile={travel.profile}
               onUpdateProfile={travel.updateProfile}
               onActiveChange={(active) => {

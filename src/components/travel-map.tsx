@@ -281,11 +281,11 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
             <path className="country-outline" d={map.outline} />
             <path ref={litRef} className="draw-lit" d="" />
             {challenge && (
-              <path key={challenge.id} className="region-challenge" d={challenge.path} />
+              <path key={`challenge-${challenge.id}`} className="region-challenge" d={challenge.path} />
             )}
             {selected && (
               <path
-                key={selected.id}
+                key={`selected-${selected.id}`}
                 className="region-selected"
                 d={selected.path}
                 filter="url(#selected-shadow)"

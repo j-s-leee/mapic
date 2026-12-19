@@ -1,6 +1,14 @@
 "use client";
 
-import { Dices, Flag, RotateCcw, Volume2, VolumeX, X } from "lucide-react";
+import {
+  Dices,
+  Flag,
+  RotateCcw,
+  Share2,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -20,7 +28,7 @@ import {
 import type { CountryMap, RegionShape } from "@/lib/geo/types";
 import type { TravelProfile } from "@/lib/travel/types";
 import { cn } from "@/lib/utils";
-import type { TravelMapHandle } from "../travel-map";
+import type { AreaFill, TravelMapHandle } from "../travel-map";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -30,6 +38,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { HomeRegionPicker } from "./home-region-picker";
+import { ShareDialog } from "./share-dialog";
 import { SlotText } from "./slot-text";
 import { useDrawSound } from "./use-draw-sound";
 
@@ -48,6 +57,8 @@ interface DestinationDrawProps {
   map: CountryMap;
   mapRef: RefObject<TravelMapHandle | null>;
   visitedIds: Set<string>;
+  /** 지도에 채워진 대표 사진. 결과 이미지에도 똑같이 그린다. */
+  fills: Map<string, AreaFill>;
   profile: TravelProfile;
   onUpdateProfile: (patch: Partial<TravelProfile>) => Promise<void>;
   /** 뽑기 연출이 시작되거나 끝날 때 (다른 지도 위 UI 를 숨기는 데 쓴다) */
@@ -63,6 +74,7 @@ export function DestinationDraw({
   map,
   mapRef,
   visitedIds,
+  fills,
   profile,
   onUpdateProfile,
   onActiveChange,
@@ -70,6 +82,7 @@ export function DestinationDraw({
   const [phase, setPhase] = useState<Phase>({ name: "idle" });
   const [range, setRange] = useState<DrawRangeId>("daytrip");
   const [rerollsLeft, setRerollsLeft] = useState(REROLLS_PER_DRAW);
+  const [sharing, setSharing] = useState(false);
   const timers = useRef<number[]>([]);
   const sound = useDrawSound();
 
@@ -161,6 +174,7 @@ export function DestinationDraw({
   const close = () => {
     clearTimers();
     mapRef.current?.draw.end();
+    setSharing(false);
     setPhase({ name: "idle" });
     onActiveChange(false);
   };
@@ -307,11 +321,33 @@ export function DestinationDraw({
           rangeLabel={DRAW_RANGES.find((r) => r.id === effectiveRange)!.label}
           rerollsLeft={phase.candidates.length > 1 ? rerollsLeft : 0}
           onAccept={() => void accept(phase.target)}
+          onShare={() => setSharing(true)}
           onReroll={() => {
             setRerollsLeft((n) => n - 1);
             spin(phase.candidates.filter((r) => r.id !== phase.target.id));
           }}
           onClose={close}
+        />
+      )}
+
+      {phase.name === "result" && (
+        <ShareDialog
+          open={sharing}
+          onOpenChange={setSharing}
+          input={{
+            map,
+            fills,
+            target: phase.target,
+            candidateIds: new Set(phase.candidates.map((r) => r.id)),
+            rangeLabel: DRAW_RANGES.find((r) => r.id === effectiveRange)!
+              .label,
+            visitedCount: visitedIds.size,
+          }}
+          distanceKm={
+            home
+              ? Math.round(distanceKm(home.center, phase.target.center))
+              : null
+          }
         />
       )}
     </>
@@ -324,6 +360,7 @@ function ResultCard({
   rangeLabel,
   rerollsLeft,
   onAccept,
+  onShare,
   onReroll,
   onClose,
 }: {
@@ -332,6 +369,7 @@ function ResultCard({
   rangeLabel: string;
   rerollsLeft: number;
   onAccept: () => void;
+  onShare: () => void;
   onReroll: () => void;
   onClose: () => void;
 }) {
@@ -371,6 +409,16 @@ function ResultCard({
           title={rerollsLeft <= 0 ? "다시 뽑기를 모두 썼어요" : undefined}
         >
           <RotateCcw /> 다시 뽑기 {rerollsLeft > 0 ? `(${rerollsLeft})` : ""}
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          className="shrink-0"
+          aria-label="결과 이미지 공유"
+          title="결과 이미지 저장·공유"
+          onClick={onShare}
+        >
+          <Share2 />
         </Button>
         <Button className="flex-1" onClick={onAccept}>
           <Flag /> 여기로 갈래요

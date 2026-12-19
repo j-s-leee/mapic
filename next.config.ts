@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // 같은 네트워크의 휴대폰 등에서 `npm run dev` 서버에 IP 로 접속할 수 있도록
+  // 사설망 주소와 mDNS 이름(*.local)을 허용한다. 개발 서버에만 적용된다.
+  // 허용하지 않으면 개발 전용 리소스가 막혀 화면이 로딩 상태에서 멈춘다.
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.*.*.*", "*.local"],
 };
 
 export default nextConfig;

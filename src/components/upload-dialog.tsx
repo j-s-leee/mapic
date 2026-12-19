@@ -6,6 +6,7 @@ import { locateRegion } from "@/lib/geo/locate";
 import type { RegionShape } from "@/lib/geo/types";
 import { processPhoto, type ProcessedPhoto } from "@/lib/photos/process";
 import type { NewPhoto } from "@/lib/travel/types";
+import { uuid } from "@/lib/uuid";
 import { RegionSelect } from "./region-select";
 import { Button } from "./ui/button";
 import {
@@ -64,7 +65,7 @@ export function UploadDialog({
   const addFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     const incoming = [...files].map<Draft>((f) => ({
-      key: crypto.randomUUID(),
+      key: uuid(),
       fileName: f.name,
       status: "processing",
       regionId: defaultRegionId ?? "",

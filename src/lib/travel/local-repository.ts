@@ -1,4 +1,5 @@
 import { createStore, del, get, set, type UseStore } from "idb-keyval";
+import { uuid } from "../uuid";
 import type { PhotoCrop } from "./crop";
 import type {
   ImageVariant,
@@ -38,7 +39,7 @@ export class LocalTravelRepository implements TravelRepository {
   async addPhoto({ original, thumbnail, meta }: NewPhoto): Promise<Photo> {
     const photo: Photo = {
       ...meta,
-      id: crypto.randomUUID(),
+      id: uuid(),
       createdAt: new Date().toISOString(),
     };
     await set(blobKey(photo.id, "original"), original, this.blobs);

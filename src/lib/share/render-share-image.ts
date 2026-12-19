@@ -1,0 +1,385 @@
+import type { AreaFill } from "@/components/travel-map";
+import type { CountryMap, MapArea, RegionShape } from "@/lib/geo/types";
+import { coverRect } from "@/lib/travel/crop";
+import { fitFontSize, fitInto, type Box } from "./layout";
+
+/** 인스타그램 피드·스토리 어디에 올려도 잘리지 않는 4:5 세로 비율 */
+export const SHARE_IMAGE_SIZE = { width: 1080, height: 1350 } as const;
+
+export interface ShareImageInput {
+  map: CountryMap;
+  /** 지도와 같은 대표 사진 (영역 ID → 사진) */
+  fills: Map<string, AreaFill>;
+  target: RegionShape;
+  candidateIds: Set<string>;
+  rangeLabel: string;
+  /** 거주지 위치가 드러날 수 있어 사용자가 켰을 때만 넣는다. */
+  distanceKm: number | null;
+  visitedCount: number;
+}
+
+/**
+ * 공유용 이미지는 화면 테마와 상관없이 항상 같은 밝은 색으로 만든다.
+ * (globals.css 의 라이트 팔레트와 같다)
+ */
+const C = {
+  background: "#fffdf9",
+  foreground: "#1f1b16",
+  muted: "#7a7065",
+  border: "#e7e0d5",
+  primary: "#e2572f",
+  unvisited: "#e6ddcf",
+  candidate: "#f3d9c8",
+  regionStroke: "#fffdf9",
+  sea: "#f4efe6",
+  level1Stroke: "#a8998a",
+};
+
+const PAD = 72;
+const MAP_BOX: Box = {
+  x: PAD,
+  y: 470,
+  width: SHARE_IMAGE_SIZE.width - PAD * 2,
+  height: 740,
+};
+
+/** 뽑기 결과를 공유용 PNG 이미지로 그린다. 모든 작업은 브라우저 안에서 끝난다. */
+export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
+  const { width, height } = SHARE_IMAGE_SIZE;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("이미지를 만들 수 없는 브라우저예요");
+
+  const images = await loadImages(input.fills);
+  if (document.fonts?.ready) await document.fonts.ready;
+  const font = fontFamily();
+
+  ctx.fillStyle = C.background;
+  ctx.fillRect(0, 0, width, height);
+
+  drawMap(ctx, input, images);
+  drawHeader(ctx, input, font);
+  drawFooter(ctx, input, font);
+
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) =>
+        blob ? resolve(blob) : reject(new Error("이미지를 만들지 못했어요")),
+      "image/png",
+    ),
+  );
+}
+
+function fontFamily() {
+  const family = getComputedStyle(document.body).fontFamily;
+  return family || "sans-serif";
+}
+
+/** 대표 사진을 모두 불러온다. 실패한 사진은 빼고 그린다. */
+async function loadImages(fills: Map<string, AreaFill>) {
+  const urls = new Set([...fills.values()].map((f) => f.url));
+  const entries = await Promise.all(
+    [...urls].map(
+      (url) =>
+        new Promise<[string, HTMLImageElement | null]>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve([url, img]);
+          img.onerror = () => resolve([url, null]);
+          img.src = url;
+        }),
+    ),
+  );
+  return new Map(entries);
+}
+
+interface View {
+  scale: number;
+  dx: number;
+  dy: number;
+}
+
+/** 지도를 주어진 배율·위치로 그린다. 전국 지도와 확대 원에 함께 쓴다. */
+function drawMapLayer(
+  ctx: CanvasRenderingContext2D,
+  input: ShareImageInput,
+  images: Map<string, HTMLImageElement | null>,
+  { scale, dx, dy }: View,
+) {
+  const { map, fills, target, candidateIds } = input;
+  const px = (n: number) => n / scale;
+
+  const photoOf = (id: string) => {
+    const fill = fills.get(id);
+    const img = fill && images.get(fill.url);
+    return fill && img ? { fill, img } : null;
+  };
+  const paint = (area: MapArea, path: Path2D) => {
+    const photo = photoOf(area.id);
+    if (photo) {
+      const r = coverRect(
+        area.bounds,
+        photo.fill.width,
+        photo.fill.height,
+        photo.fill.crop,
+      );
+      ctx.save();
+      ctx.clip(path);
+      ctx.drawImage(photo.img, r.x, r.y, r.width, r.height);
+      ctx.restore();
+      return;
+    }
+    ctx.fillStyle = candidateIds.has(area.id) ? C.candidate : C.unvisited;
+    ctx.fill(path);
+  };
+
+  ctx.save();
+  ctx.setTransform(scale, 0, 0, scale, dx, dy);
+  ctx.lineJoin = "round";
+
+  // 지도의 전국 보기와 같이, 사진이 있는 그룹(서울특별시 등)은 하나로 그린다.
+  const filledGroups = map.groups.filter((g) => photoOf(g.id));
+  const filledGroupIds = new Set(filledGroups.map((g) => g.id));
+  const strokes: Path2D[] = [];
+  for (const r of map.regions) {
+    if (r.groupId && filledGroupIds.has(r.groupId)) continue;
+    const path = new Path2D(r.path);
+    paint(r, path);
+    strokes.push(path);
+  }
+  for (const g of filledGroups) {
+    const path = new Path2D(g.path);
+    paint(g, path);
+    strokes.push(path);
+  }
+
+  ctx.strokeStyle = C.regionStroke;
+  ctx.lineWidth = px(1.2);
+  for (const path of strokes) ctx.stroke(path);
+
+  ctx.strokeStyle = C.level1Stroke;
+  ctx.lineWidth = px(1.6);
+  ctx.stroke(new Path2D(map.level1Borders));
+
+  // 뽑힌 지역
+  const targetPath = new Path2D(target.path);
+  ctx.fillStyle = C.primary;
+  ctx.fill(targetPath);
+  ctx.strokeStyle = C.background;
+  ctx.lineWidth = px(2);
+  ctx.stroke(targetPath);
+  ctx.restore();
+}
+
+function drawMap(
+  ctx: CanvasRenderingContext2D,
+  input: ShareImageInput,
+  images: Map<string, HTMLImageElement | null>,
+) {
+  const { map, target } = input;
+  const view = fitInto(map.width, map.height, MAP_BOX);
+  drawMapLayer(ctx, input, images, view);
+
+  const [cx, cy] = target.centroid;
+  const tx = view.dx + cx * view.scale;
+  const ty = view.dy + cy * view.scale;
+  drawRings(ctx, tx, ty);
+
+  // 전국 지도에서는 작은 지역이 잘 안 보이므로, 지도 옆 빈 곳에 확대 원을 붙인다.
+  const inset = insetCircle(tx, ty);
+  const [[x0, y0], [x1, y1]] = target.bounds;
+  const span = Math.max(x1 - x0, y1 - y0);
+  // 지역 주변이 함께 보이도록 지름에 지역 크기의 약 3배를 담는다 (전국 지도의 3~30배).
+  const scale = Math.min(
+    Math.max((inset.r * 2) / (span * 3), view.scale * 3),
+    view.scale * 30,
+  );
+  const zoomed = { scale, dx: inset.x - cx * scale, dy: inset.y - cy * scale };
+
+  // 지역과 확대 원을 잇는 선
+  const angle = Math.atan2(ty - inset.y, tx - inset.x);
+  ctx.save();
+  ctx.strokeStyle = withAlpha(C.primary, 0.7);
+  ctx.lineWidth = 3;
+  ctx.setLineDash([2, 8]);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(
+    inset.x + Math.cos(angle) * inset.r,
+    inset.y + Math.sin(angle) * inset.r,
+  );
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.shadowColor = "rgba(31, 27, 22, 0.22)";
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 8;
+  ctx.beginPath();
+  ctx.arc(inset.x, inset.y, inset.r, 0, Math.PI * 2);
+  ctx.fillStyle = C.background;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(inset.x, inset.y, inset.r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = C.sea;
+  ctx.fillRect(inset.x - inset.r, inset.y - inset.r, inset.r * 2, inset.r * 2);
+  drawMapLayer(ctx, input, images, zoomed);
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(inset.x, inset.y, inset.r, 0, Math.PI * 2);
+  ctx.strokeStyle = C.background;
+  ctx.lineWidth = 8;
+  ctx.stroke();
+  ctx.strokeStyle = C.primary;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.restore();
+
+  drawPin(ctx, inset.x, inset.y);
+}
+
+/**
+ * 확대 원의 위치. 지도는 가운데 정렬되지만 서쪽 섬들 때문에 오른쪽(동해) 여백이 더 넓으므로
+ * 오른쪽에 두고, 울릉도처럼 지역이 그 아래에 깔릴 때만 왼쪽으로 옮긴다.
+ */
+function insetCircle(tx: number, ty: number) {
+  const r = 150;
+  const right = MAP_BOX.x + MAP_BOX.width - r - 8;
+  const x = tx < right - r - 24 ? right : MAP_BOX.x + r + 8;
+  const y = Math.min(
+    Math.max(ty, MAP_BOX.y + r + 8),
+    MAP_BOX.y + MAP_BOX.height - r - 8,
+  );
+  return { x, y, r };
+}
+
+function drawRings(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  for (const [r, alpha] of [
+    [44, 0.14],
+    [24, 0.28],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = withAlpha(C.primary, alpha);
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, 6, 0, Math.PI * 2);
+  ctx.fillStyle = C.primary;
+  ctx.fill();
+  ctx.strokeStyle = C.background;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  // 핀: 지역 중심을 가리키는 물방울 모양
+  const head = 24;
+  const hy = y - 58;
+  ctx.shadowColor = "rgba(31, 27, 22, 0.28)";
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 4;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 4);
+  ctx.bezierCurveTo(x - 8, hy + head * 0.9, x - head, hy + head * 0.5, x - head, hy);
+  ctx.arc(x, hy, head, Math.PI, 0);
+  ctx.bezierCurveTo(x + head, hy + head * 0.5, x + 8, hy + head * 0.9, x, y - 4);
+  ctx.closePath();
+  ctx.fillStyle = C.primary;
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = C.background;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(x, hy, 9, 0, Math.PI * 2);
+  ctx.fillStyle = C.background;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawHeader(
+  ctx: CanvasRenderingContext2D,
+  input: ShareImageInput,
+  font: string,
+) {
+  const { target, rangeLabel, distanceKm, candidateIds } = input;
+  const maxWidth = SHARE_IMAGE_SIZE.width - PAD * 2;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+
+  ctx.fillStyle = C.primary;
+  ctx.font = `700 30px ${font}`;
+  ctx.fillText(`다음 여행지 · ${rangeLabel}`, PAD, 170);
+
+  if (target.parentName) {
+    ctx.fillStyle = C.muted;
+    ctx.font = `500 40px ${font}`;
+    ctx.fillText(target.parentName, PAD, 246);
+  }
+
+  const nameSize = fitFontSize(
+    (size) => {
+      ctx.font = `800 ${size}px ${font}`;
+      return ctx.measureText(target.name).width;
+    },
+    maxWidth,
+    112,
+    56,
+  );
+  ctx.fillStyle = C.foreground;
+  ctx.font = `800 ${nameSize}px ${font}`;
+  ctx.fillText(target.name, PAD - 4, 356);
+
+  const parts = [];
+  if (distanceKm !== null) parts.push(`집에서 직선 약 ${distanceKm}km`);
+  parts.push(`빈칸 ${candidateIds.size}곳 중에서 뽑았어요`);
+  ctx.fillStyle = C.muted;
+  ctx.font = `500 32px ${font}`;
+  ctx.fillText(parts.join(" · "), PAD, 420, maxWidth);
+}
+
+function drawFooter(
+  ctx: CanvasRenderingContext2D,
+  input: ShareImageInput,
+  font: string,
+) {
+  const { width, height } = SHARE_IMAGE_SIZE;
+  const total = input.map.regions.length;
+  const y = height - 64;
+
+  ctx.fillStyle = C.border;
+  ctx.fillRect(PAD, y - 66, width - PAD * 2, 2);
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = C.muted;
+  ctx.font = `500 30px ${font}`;
+  const label = "가본 곳 ";
+  ctx.fillText(label, PAD, y);
+  const lw = ctx.measureText(label).width;
+  ctx.fillStyle = C.foreground;
+  ctx.font = `700 30px ${font}`;
+  ctx.fillText(`${input.visitedCount} / ${total}`, PAD + lw, y);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = C.primary;
+  ctx.font = `800 44px ${font}`;
+  ctx.fillText("mapic", width - PAD, y + 4);
+}
+
+function withAlpha(hex: string, alpha: number) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}

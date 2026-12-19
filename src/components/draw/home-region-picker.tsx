@@ -34,6 +34,14 @@ export function HomeRegionPicker({
   };
 
   const locate = () => {
+    if (!window.isSecureContext) {
+      // 위치 정보는 HTTPS(또는 localhost)에서만 쓸 수 있다.
+      // 개발 중 휴대폰에서 http://192.168.x.x 로 접속한 경우가 여기에 해당한다.
+      setError(
+        "위치 확인은 HTTPS 연결에서만 할 수 있어요. 직접 선택해 주세요.",
+      );
+      return;
+    }
     if (!navigator.geolocation) {
       setError(
         "이 브라우저에서는 위치를 확인할 수 없어요. 직접 선택해 주세요.",
