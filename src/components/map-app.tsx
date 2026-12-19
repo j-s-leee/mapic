@@ -41,6 +41,8 @@ import {
 } from "@/lib/travel/progress";
 import type { RegionSelection } from "@/lib/travel/types";
 import { useTravel } from "@/lib/travel/use-travel";
+import { requestPersistence } from "@/lib/travel/persist";
+import { BackupSection } from "./backup-section";
 import { DestinationDraw } from "./draw/destination-draw";
 import { Level1Celebration } from "./level1-celebration";
 import { RegionPanel } from "./region-panel";
@@ -64,6 +66,18 @@ export function MapApp() {
   const mapRef = useRef<TravelMapHandle>(null);
   const travel = useTravel();
   const [shareCard, setShareCard] = useState<ShareCard | null>(null);
+  // 공유 링크의 "나도 뽑아보기"(/?draw=1)로 들어오면 뽑기 설정을 바로 연다.
+  // 뽑기는 지도·기록을 불러온 뒤 브라우저에서만 그려지므로 서버 렌더링과 어긋나지 않는다.
+  const [startDraw] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("draw") === "1",
+  );
+  useEffect(() => {
+    // 새로고침할 때 다시 열리지 않도록 주소에서 뺀다.
+    if (startDraw)
+      window.history.replaceState(null, "", window.location.pathname);
+  }, [startDraw]);
   const [calendarFor, setCalendarFor] = useState<RegionShape | null>(null);
   const [drawRequest, setDrawRequest] = useState<{ level1: Level1Area } | null>(
     null,
@@ -165,7 +179,8 @@ export function MapApp() {
   const [seenProgress, setSeenProgress] = useState(progress);
   if (progress !== seenProgress) {
     setSeenProgress(progress);
-    if (seenProgress && progress) {
+    // 백업 복원은 새로 해낸 게 아니므로 축하하지 않는다.
+    if (seenProgress && progress && !travel.isRestored) {
       const done = newlyCompleted(seenProgress, progress);
       if (done.length > 0) setCelebrating(done[0]);
     }
@@ -178,7 +193,7 @@ export function MapApp() {
     const count = visitedIds.size;
     const before = lastVisited.current;
     lastVisited.current = count;
-    if (before === null || count <= before) return;
+    if (before === null || count <= before || travel.isRestored) return;
     const { reached } = milestoneOf(count, map.regions.length);
     if (reached === null || reached <= before) return;
     showToast({
@@ -192,7 +207,7 @@ export function MapApp() {
         />
       ),
     });
-  }, [progress, map, visitedIds, showToast, shareMap]);
+  }, [progress, map, visitedIds, showToast, shareMap, travel.isRestored]);
 
   const selected = useMemo<MapArea | null>(
     () =>
@@ -322,6 +337,7 @@ export function MapApp() {
                     const area = level1ById.get(p.id);
                     if (area) setDrawRequest({ level1: area });
                   }}
+                  footer={<BackupSection travel={travel} />}
                 />
               )}
               {isDesktop && (
@@ -412,6 +428,7 @@ export function MapApp() {
                   if (active) setSelectedId(null);
                 }}
                 level1Request={drawRequest}
+                isInitiallyOpen={startDraw}
                 onAccepted={(target) =>
                   showToast({
                     body: `${target.name}, 다녀와서 사진으로 채워 주세요!`,
@@ -478,6 +495,8 @@ export function MapApp() {
           filledRegionIds={selectionRegionIds}
           onSubmit={async (items, { fillEmptyRegions }) => {
             const added = await travel.addPhotos(items);
+            // 사진이 생겼으니 브라우저에 저장소를 지우지 말아 달라고 요청한다.
+            void requestPersistence();
             const filled = fillEmptyRegions
               ? await travel.fillEmptyRegions(added)
               : 0;

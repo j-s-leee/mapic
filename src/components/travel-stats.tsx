@@ -33,6 +33,8 @@ interface TravelStatsProps {
   onShareLevel1: (progress: Level1Progress) => void;
   /** 이 시/도의 남은 빈칸에서 다음 여행지 뽑기 */
   onDrawLevel1: (progress: Level1Progress) => void;
+  /** 시트 맨 아래 (백업) */
+  footer?: React.ReactNode;
 }
 
 /**
@@ -49,6 +51,7 @@ export function TravelStats({
   onShareMap,
   onShareLevel1,
   onDrawLevel1,
+  footer,
 }: TravelStatsProps) {
   const [open, setOpen] = useState(false);
   const rate = totalRegions ? (visitedCount / totalRegions) * 100 : 0;
@@ -223,6 +226,7 @@ export function TravelStats({
               ))}
             </List>
           </VStack>
+          {footer}
         </VStack>
       </ResponsiveDialog>
     </HStack>

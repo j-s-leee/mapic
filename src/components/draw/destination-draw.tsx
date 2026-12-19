@@ -76,6 +76,8 @@ interface DestinationDrawProps {
   level1Request: { level1: Level1Area } | null;
   /** "여기로 갈래요"로 도전을 정했을 때 */
   onAccepted: (target: RegionShape) => void;
+  /** 처음부터 뽑기 설정을 연다 (공유 링크의 "나도 뽑아보기"로 들어왔을 때) */
+  isInitiallyOpen?: boolean;
 }
 
 /**
@@ -93,8 +95,11 @@ export function DestinationDraw({
   onActiveChange,
   level1Request,
   onAccepted,
+  isInitiallyOpen = false,
 }: DestinationDrawProps) {
-  const [phase, setPhase] = useState<Phase>({ name: "idle" });
+  const [phase, setPhase] = useState<Phase>(
+    isInitiallyOpen ? { name: "setup" } : { name: "idle" },
+  );
   const [range, setRange] = useState<DrawRangeId>("daytrip");
   /** 이 시/도의 빈칸에서만 뽑는다 (시/도 완성 목표) */
   const [level1, setLevel1] = useState<Level1Area | null>(null);
@@ -514,7 +519,7 @@ function ResultCard({
                 onClick={onReroll}
               />
               <Button
-                label="이미지 공유"
+                label="공유하기"
                 width="100%"
                 icon={<Icon icon={Share2} />}
                 onClick={onShare}

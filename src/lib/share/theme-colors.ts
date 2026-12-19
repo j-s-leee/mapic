@@ -21,8 +21,8 @@ const TOKENS = {
 
 export type ShareColors = Record<keyof typeof TOKENS, string>;
 
-/** 테마를 읽지 못할 때(테스트 등) 쓰는 stone 라이트 값 */
-const FALLBACK: ShareColors = {
+/** 테마를 읽지 못할 때(테스트 등)와 서버에서 그리는 미리보기 이미지에 쓰는 stone 라이트 값 */
+export const STONE_LIGHT: ShareColors = {
   background: "#f0f0f7",
   surface: "#ffffff",
   foreground: "#25252a",
@@ -45,7 +45,7 @@ export function readShareColors(): ShareColors {
   probe.style.visibility = "hidden";
   host.appendChild(probe);
   try {
-    const result = { ...FALLBACK };
+    const result = { ...STONE_LIGHT };
     for (const [key, token] of Object.entries(TOKENS)) {
       probe.style.color = "";
       probe.style.color = `var(${token})`;

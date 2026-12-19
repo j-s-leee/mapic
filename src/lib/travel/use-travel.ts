@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PhotoCrop } from "./crop";
+import { createBackup, planMerge, readBackup } from "@/lib/backup/backup";
 import { pickAutoRepresentatives } from "./auto-fill";
 import { LocalTravelRepository } from "./local-repository";
 import {
@@ -58,6 +59,10 @@ export function useTravel() {
     challenge: null,
   });
   const [ready, setReady] = useState(false);
+  /** 백업 복원으로 바뀐 대표 사진 목록. 그대로면 지금 기록은 복원 결과다 (축하하지 않는다). */
+  const [restoredSelections, setRestoredSelections] = useState<
+    RegionSelection[] | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(
@@ -185,7 +190,10 @@ export function useTravel() {
         [...picks].map(([regionId, photoId]) => ({ regionId, photoId })),
       );
       const ids = new Set(added.map((s) => s.regionId));
-      setSelections((prev) => [...prev.filter((s) => !ids.has(s.regionId)), ...added]);
+      setSelections((prev) => [
+        ...prev.filter((s) => !ids.has(s.regionId)),
+        ...added,
+      ]);
       return added.length;
     },
     [selections],
@@ -211,6 +219,41 @@ export function useTravel() {
     setProfile(await getRepository().updateProfile(patch));
   }, []);
 
+  /** 이 기기의 사진·대표 사진·거주지·도전을 백업 파일(ZIP)로 만든다 */
+  const exportBackup = useCallback(async () => {
+    const repo = getRepository();
+    const [p, s, prof] = await loadAll();
+    return createBackup({ photos: p, selections: s, profile: prof }, (id, v) =>
+      repo.getImage(id, v),
+    );
+  }, []);
+
+  /**
+   * 백업 파일을 지금 기록에 합친다 (지금 기록은 지우거나 바꾸지 않는다).
+   * @returns 더한 사진 수와 새로 채운 지역 수
+   */
+  const importBackup = useCallback(async (file: Blob) => {
+    const repo = getRepository();
+    const backup = await readBackup(file);
+    const [p, s, prof] = await loadAll();
+    const plan = planMerge({ photos: p, selections: s, profile: prof }, backup);
+    await repo.restore(
+      plan.photos.map((photo) => ({
+        photo,
+        original: backup.images.get(`${photo.id}/original`)!,
+        thumbnail: backup.images.get(`${photo.id}/thumbnail`)!,
+      })),
+      plan.selections,
+    );
+    if (Object.keys(plan.profile).length > 0)
+      setProfile(await repo.updateProfile(plan.profile));
+    const [np, ns] = await loadAll();
+    setPhotos(np);
+    setSelections(ns);
+    setRestoredSelections(ns);
+    return { photos: plan.photos.length, regions: plan.selections.length };
+  }, []);
+
   return {
     ready,
     error,
@@ -229,6 +272,10 @@ export function useTravel() {
     fillEmptyRegions,
     deletePhoto,
     movePhoto,
+    exportBackup,
+    importBackup,
+    /** 지금 대표 사진이 백업 복원으로 바뀐 그대로인지 (직접 채운 게 아니면 축하·알림을 띄우지 않는다) */
+    isRestored: restoredSelections !== null && selections === restoredSelections,
   };
 }
 

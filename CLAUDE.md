@@ -1,7 +1,8 @@
 @AGENTS.md
 
 ## mapic 예외 (Astryx 규칙)
-지도 SVG(`travel-map.tsx`, `crop-editor.tsx`), 결과 이미지 canvas(`src/lib/share/`), 뽑기 슬롯 연출(`slot-text.tsx`),
+지도 SVG(`travel-map.tsx`, `crop-editor.tsx`, `draw-link-map.tsx`), 결과 이미지 canvas(`src/lib/share/`),
+링크 미리보기 이미지(`opengraph-image.tsx`: ImageResponse 는 div·inline style 만 그린다), 뽑기 슬롯 연출(`slot-text.tsx`),
 지도 위 오버레이 배치용 래퍼는 좌표·도형을 직접 다뤄 `<div>`/SVG/수치를 쓴다. 색만은 Astryx 토큰(CSS 변수)에서 가져온다.
 그 밖의 화면 UI 는 Astryx 규칙을 따른다.
 

@@ -1,9 +1,10 @@
-/** DB 의 photos 테이블과 대응 */
+/**
+ * DB 의 photos 테이블과 대응.
+ * 촬영 위치 좌표는 지역 판정에만 쓰고 저장하지 않는다 (집·직장 위치가 드러날 수 있다).
+ */
 export interface Photo {
   id: string;
   regionId: string | null;
-  latitude: number | null;
-  longitude: number | null;
   /** ISO 8601 */
   takenAt: string | null;
   createdAt: string;
@@ -90,4 +91,14 @@ export interface TravelRepository {
   ): Promise<RegionSelection[]>;
   getProfile(): Promise<TravelProfile>;
   updateProfile(patch: Partial<TravelProfile>): Promise<TravelProfile>;
+  /** 이미지 파일 (백업용) */
+  getImage(photoId: string, variant: ImageVariant): Promise<Blob | null>;
+  /**
+   * 백업에서 사진을 ID·등록 시각 그대로 되살린다.
+   * 대표 사진도 위치 조정·지정 시각 그대로 넣는다 (같은 지역은 덮어쓴다).
+   */
+  restore(
+    photos: { photo: Photo; original: Blob; thumbnail: Blob }[],
+    selections: RegionSelection[],
+  ): Promise<void>;
 }

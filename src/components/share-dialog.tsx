@@ -14,7 +14,7 @@ import {
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import { Download, ImageOff, Share2 } from "lucide-react";
+import { Download, ImageOff, Link2, Share2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { CountryMap } from "@/lib/geo/types";
 import {
@@ -29,6 +29,7 @@ import {
   SHARE_LAYOUTS,
   type ShareFormat,
 } from "@/lib/share/render-share-image";
+import { drawLinkPath, drawLinkTitle } from "@/lib/share/draw-link";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/share/share-file";
 import { ResponsiveDialog } from "./responsive-dialog";
 import type { AreaFill } from "./travel-map";
@@ -64,7 +65,7 @@ function readHidePhotos() {
 }
 
 const TITLES: Record<ShareCard["kind"], string> = {
-  draw: "결과 이미지 공유",
+  draw: "결과 공유",
   map: "내 여행 지도 공유",
   level1: "시/도 기록 공유",
 };
@@ -164,6 +165,38 @@ export function ShareDialog({
     }
   };
 
+  /**
+   * 뽑기 결과 링크. 메신저에서 미리보기 카드로 보이고, 받은 사람이 눌러 바로 뽑아볼 수 있다.
+   * 공유 시트가 있으면 열고, 없으면 주소를 복사한다.
+   */
+  const shareLink = async () => {
+    if (card.kind !== "draw") return;
+    const url = new URL(
+      drawLinkPath(card.target.id),
+      window.location.origin,
+    ).toString();
+    const place = `${card.target.parentName ?? ""} ${card.target.name}`.trim();
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: drawLinkTitle(place),
+          text: `${drawLinkTitle(place)} 나도 안 가본 곳 중에서 뽑아볼래?`,
+          url,
+        });
+        setNotice("링크를 공유했어요.");
+        return;
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice("링크를 복사했어요. 메신저에 붙여 넣어 보내세요.");
+    } catch {
+      setNotice(url);
+    }
+  };
+
   const handleOpenChange = (next: boolean) => {
     if (!next) setNotice(null);
     onOpenChange(next);
@@ -187,7 +220,11 @@ export function ShareDialog({
       <VStack gap={4}>
         <DialogHeader
           title={TITLES[card.kind]}
-          subtitle="이미지는 이 기기에서 만들어지고 어디에도 업로드되지 않아요."
+          subtitle={
+            card.kind === "draw"
+              ? "이미지는 이 기기에서 만들어져요. 링크에는 뽑힌 지역만 담겨요."
+              : "이미지는 이 기기에서 만들어지고 어디에도 업로드되지 않아요."
+          }
           onOpenChange={handleOpenChange}
         />
 
@@ -286,6 +323,17 @@ export function ShareDialog({
             />
           )}
         </HStack>
+        {card.kind === "draw" && (
+          <Button
+            label="링크로 공유"
+            variant="ghost"
+            size="lg"
+            width="100%"
+            icon={<Icon icon={Link2} />}
+            tooltip="받은 사람이 결과를 보고 직접 뽑아볼 수 있어요"
+            clickAction={shareLink}
+          />
+        )}
         {hint && (
           <Text type="supporting" color="secondary" justify="center">
             <span aria-live="polite">{hint}</span>

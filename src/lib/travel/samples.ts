@@ -81,8 +81,6 @@ export function samplePhotosFor(regionId: string): Photo[] {
   return Array.from({ length: SAMPLES_PER_REGION }, (_, i) => ({
     id: `${SAMPLE_PREFIX}${regionId}:${i}`,
     regionId,
-    latitude: null,
-    longitude: null,
     takenAt: null,
     createdAt: new Date(0).toISOString(),
     width: SAMPLE_WIDTH,

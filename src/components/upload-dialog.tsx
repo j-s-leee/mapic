@@ -176,8 +176,6 @@ export function UploadDialog({
           meta: {
             regionId: d.regionId,
             regionSource: d.regionSource,
-            latitude: p.latitude,
-            longitude: p.longitude,
             takenAt: p.takenAt,
             camera: p.camera,
             width: p.width,

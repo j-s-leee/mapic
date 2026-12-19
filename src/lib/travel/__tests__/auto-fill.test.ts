@@ -5,8 +5,6 @@ import type { Photo } from "../types";
 const photo = (id: string, regionId: string | null, takenAt: string | null): Photo => ({
   id,
   regionId,
-  latitude: null,
-  longitude: null,
   takenAt,
   createdAt: "2026-01-01T00:00:00.000Z",
   width: 1,
