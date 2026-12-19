@@ -1,0 +1,6 @@
+/*
+ * mapic 테마의 글꼴 Pretendard (SIL OFL 1.1, pretendard 패키지).
+ * dynamic subset: 글자 범위별로 나뉜 woff2 중 화면에 쓰인 글자가 든 조각만 내려받는다.
+ * `npx astryx theme add mapic` 이 src/astryx-themes.ts 에서 이 파일을 불러오게 한다.
+ */
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";

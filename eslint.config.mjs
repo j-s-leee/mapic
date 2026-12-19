@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // `astryx theme build` 가 만든 파일
+    "src/themes/*/*.d.ts",
+    "src/themes/*/*.js",
+    // theme add 는 이름 없는 default export 객체만 읽는다
+    "src/themes/*/*.doc.mjs",
   ]),
 ]);
 

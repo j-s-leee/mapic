@@ -76,9 +76,9 @@ export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
   const colors = readShareColors();
   C = { ...colors, regionStroke: colors.background, sea: colors.background };
   const images = await loadImages(input.fills);
-  if (document.fonts?.ready) await document.fonts.ready;
   const font = fontFamily("--font-family-body");
   const headingFont = fontFamily("--font-family-heading");
+  await loadFonts(input, font, headingFont);
 
   ctx.fillStyle = C.background;
   ctx.fillRect(0, 0, width, height);
@@ -96,7 +96,31 @@ export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
   );
 }
 
-/** 테마의 글꼴. 한글은 각 글꼴 목록 뒤의 시스템 글꼴로 그려진다. */
+/**
+ * 그릴 글자가 든 글꼴 조각을 미리 받는다. Pretendard 는 글자 범위별로 나뉜 파일(dynamic subset)이라
+ * 화면에 아직 나오지 않은 글자는 받기 전이고, 캔버스는 받기를 기다려 주지 않는다.
+ * 가변 글꼴이라 굵기마다 따로 받을 필요는 없다.
+ */
+async function loadFonts(input: ShareImageInput, font: string, headingFont: string) {
+  if (!document.fonts) return;
+  const text = [
+    "다음 여행지 · 가본 곳 / 집에서 직선 약 km 빈칸 곳 중에서 뽑았어요 mapic 0123456789",
+    input.rangeLabel,
+    input.target.name,
+    input.target.parentName ?? "",
+  ].join(" ");
+  try {
+    await Promise.all([
+      document.fonts.load(`500 32px ${font}`, text),
+      document.fonts.load(`800 32px ${headingFont}`, text),
+    ]);
+  } catch {
+    // 못 받은 글자는 대체 글꼴로 그린다.
+  }
+  await document.fonts.ready;
+}
+
+/** 테마의 글꼴 목록(--font-family-*). */
 function fontFamily(token: string) {
   const host =
     document.querySelector<HTMLElement>("[data-astryx-theme]") ?? document.body;
