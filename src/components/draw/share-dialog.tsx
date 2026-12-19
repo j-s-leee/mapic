@@ -4,7 +4,7 @@ import { AspectRatio } from "@astryxdesign/core/AspectRatio";
 import { Button } from "@astryxdesign/core/Button";
 import { Center } from "@astryxdesign/core/Center";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { DialogHeader } from "@astryxdesign/core/Dialog";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
 import {
@@ -23,6 +23,7 @@ import {
   type ShareImageInput,
 } from "@/lib/share/render-share-image";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/share/share-file";
+import { ResponsiveDialog } from "../responsive-dialog";
 
 interface ShareDialogProps {
   open: boolean;
@@ -136,7 +137,14 @@ export function ShareDialog({
         : null);
 
   return (
-    <Dialog isOpen={open} onOpenChange={handleOpenChange} width={440} maxHeight="92dvh">
+    <ResponsiveDialog
+      isOpen={open}
+      onOpenChange={handleOpenChange}
+      label="결과 이미지 공유"
+      width={440}
+      maxHeight="92dvh"
+      sheetHeight="tall"
+    >
       <VStack gap={4}>
         <DialogHeader
           title="결과 이미지 공유"
@@ -234,6 +242,6 @@ export function ShareDialog({
           </Text>
         )}
       </VStack>
-    </Dialog>
+    </ResponsiveDialog>
   );
 }

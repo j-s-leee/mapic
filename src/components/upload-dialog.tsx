@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@astryxdesign/core/Button";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { DialogHeader } from "@astryxdesign/core/Dialog";
 import { FileInput } from "@astryxdesign/core/FileInput";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -18,6 +18,7 @@ import { processPhoto, type ProcessedPhoto } from "@/lib/photos/process";
 import type { NewPhoto } from "@/lib/travel/types";
 import { uuid } from "@/lib/uuid";
 import { RegionSelect } from "./region-select";
+import { ResponsiveDialog } from "./responsive-dialog";
 
 interface Draft {
   key: string;
@@ -160,7 +161,7 @@ export function UploadDialog({
       isMultiple
       value={null}
       placeholder={
-        drafts.length === 0 ? "클릭하거나 사진을 끌어다 놓으세요" : "사진 더 추가"
+        drafts.length === 0 ? "사진을 고르거나 끌어다 놓으세요" : "사진 더 추가"
       }
       onChange={(files) => {
         if (!files) return;
@@ -170,7 +171,13 @@ export function UploadDialog({
   );
 
   return (
-    <Dialog isOpen={open} onOpenChange={onOpenChange} width={560} purpose="form">
+    <ResponsiveDialog
+      isOpen={open}
+      onOpenChange={onOpenChange}
+      label="사진 등록"
+      width={560}
+      purpose="form"
+    >
       <VStack gap={4}>
         <DialogHeader
           title="사진 등록"
@@ -269,6 +276,6 @@ export function UploadDialog({
           />
         </HStack>
       </VStack>
-    </Dialog>
+    </ResponsiveDialog>
   );
 }

@@ -8,7 +8,6 @@ import { Card } from "@astryxdesign/core/Card";
 import { Center } from "@astryxdesign/core/Center";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
-import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Layout, LayoutPanel } from "@astryxdesign/core/Layout";
@@ -24,9 +23,13 @@ import type { RegionSelection } from "@/lib/travel/types";
 import { useTravel } from "@/lib/travel/use-travel";
 import { DestinationDraw } from "./draw/destination-draw";
 import { RegionPanel } from "./region-panel";
+import { DESKTOP_QUERY, useIsDesktop } from "./responsive-dialog";
 import { TravelMap, type AreaFill, type TravelMapHandle } from "./travel-map";
 import { TravelStats } from "./travel-stats";
 import { UploadDialog } from "./upload-dialog";
+
+/** BottomSheet height="capped" 의 높이 (62dvh) */
+const SHEET_HEIGHT_RATIO = 0.62;
 
 export function MapApp() {
   const [map, setMap] = useState<CountryMap | null>(null);
@@ -124,10 +127,17 @@ export function MapApp() {
 
   const handleSelect = useCallback((area: MapArea | null) => {
     setSelectedId(area?.id ?? null);
-    if (area) mapRef.current?.focusArea(area);
+    if (!area) return;
+    // 모바일에서는 바텀시트가 화면 아래를 덮으므로, 남는 위쪽 영역의 가운데로 옮긴다.
+    const sheetOpen = !window.matchMedia(DESKTOP_QUERY).matches;
+    mapRef.current?.focusArea(area, {
+      insets: sheetOpen
+        ? { bottom: window.innerHeight * SHEET_HEIGHT_RATIO }
+        : undefined,
+    });
   }, []);
 
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const isDesktop = useIsDesktop();
 
   if (mapError) {
     return (
@@ -195,7 +205,7 @@ export function MapApp() {
                   photoCount={photos.length}
                   isCompact={!isDesktop}
                   onFocusLevel1={(area) =>
-                    mapRef.current?.focusBounds(area.bounds, 6)
+                    mapRef.current?.focusBounds(area.bounds, { maxScale: 6 })
                   }
                 />
               )}
@@ -223,6 +233,7 @@ export function MapApp() {
                 fills={fills}
                 selectedId={selectedId}
                 challengeId={challengeDone ? null : challenge?.id}
+                isControlsHidden={drawing}
                 onSelect={handleSelect}
               />
             ) : (

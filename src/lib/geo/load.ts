@@ -1,6 +1,7 @@
 import { geoPath, geoTransform } from "d3-geo";
 import type { Feature, FeatureCollection } from "geojson";
 import { feature, merge, mesh } from "topojson-client";
+import { presimplify, simplify } from "topojson-simplify";
 import type {
   GeometryCollection,
   GeometryObject,
@@ -23,6 +24,15 @@ interface RegionProperties {
 }
 
 const MAP_WIDTH = 1000;
+/**
+ * 지도에 그릴 경계의 단순화 정도 (Visvalingam, 경위도 기준 삼각형 넓이 °²).
+ * 원본 약 5.5만 점을 약 3.5만 점으로 줄여 줌·이동할 때 그리는 부담을 덜어준다.
+ * 경계를 공유하는 지역끼리는 함께 단순화되어 틈이 생기지 않는다.
+ * 현재 위치로 지역을 찾을 때는 원본 경계를 쓴다.
+ */
+const SIMPLIFY_MIN_WEIGHT = 4e-6;
+/** 경로 좌표 소수 자릿수. 최대로 확대해도 화면에서 1px 미만의 오차. */
+const PATH_DIGITS = 2;
 const PADDING = 24;
 
 /**
@@ -110,16 +120,28 @@ export function buildCountryMap(
     RegionGeometry,
     RegionProperties
   >;
+  // 화면에 그릴 경로용 단순화 지오메트리. 객체·지역 순서는 원본과 같다.
+  const drawTopology = simplify(
+    presimplify(topology as Parameters<typeof presimplify>[0]),
+    SIMPLIFY_MIN_WEIGHT,
+  ) as Topology;
+  const drawObject = drawTopology.objects[country.topoObject] as GeometryCollection<
+    RegionProperties
+  >;
+  const drawFeatures = (
+    feature(drawTopology, drawObject) as FeatureCollection<RegionGeometry, RegionProperties>
+  ).features;
 
   const { projection, width, height } = createProjection(
     collection,
     country.referenceLatitude,
   );
-  const path = geoPath(projection);
+  const path = geoPath(projection).digits(PATH_DIGITS);
 
   const groupInfo = new Map<string, { code: string; name: string; level1Code: string }>();
 
-  const regions: RegionShape[] = collection.features.map((f) => {
+  const regions: RegionShape[] = collection.features.map((f, i) => {
+    const shape = drawFeatures[i];
     const { code, name } = f.properties;
     const level1Code = country.level1CodeOf(code);
     const group = country.groupOf?.(code, name) ?? null;
@@ -135,9 +157,9 @@ export function buildCountryMap(
       parentId: regionId(country.code, level1Code),
       parentName: country.level1Names[level1Code] ?? null,
       feature: f as Feature<RegionGeometry>,
-      path: path(f) ?? "",
-      bounds: path.bounds(f),
-      centroid: path.centroid(f),
+      path: path(shape) ?? "",
+      bounds: path.bounds(shape),
+      centroid: path.centroid(shape),
       groupId,
       center: geoCenter(f.geometry),
     };
@@ -145,7 +167,7 @@ export function buildCountryMap(
 
   // 그룹: 구성 지역의 geometry 를 합쳐 하나의 영역으로 만든다.
   const geometryById = new Map(
-    object.geometries.map((g) => [
+    drawObject.geometries.map((g) => [
       regionId(country.code, (g.properties as RegionProperties).code),
       g,
     ]),
@@ -153,7 +175,7 @@ export function buildCountryMap(
   const groups: RegionGroupShape[] = [...groupInfo].map(([id, info]) => {
     const members = regions.filter((r) => r.groupId === id);
     const merged = merge(
-      topology,
+      drawTopology,
       members.map((m) => geometryById.get(m.id)!) as Parameters<typeof merge>[1],
     );
     const isLevel1 = info.code === info.level1Code;
@@ -196,8 +218,10 @@ export function buildCountryMap(
   const level1Of = (g: GeometryObject) =>
     country.level1CodeOf((g.properties as RegionProperties | undefined)?.code ?? "");
   const level1Borders =
-    path(mesh(topology, object, (a, b) => a !== b && level1Of(a) !== level1Of(b))) ?? "";
-  const outline = path(mesh(topology, object, (a, b) => a === b)) ?? "";
+    path(
+      mesh(drawTopology, drawObject, (a, b) => a !== b && level1Of(a) !== level1Of(b)),
+    ) ?? "";
+  const outline = path(mesh(drawTopology, drawObject, (a, b) => a === b)) ?? "";
 
   return {
     countryCode: country.code,

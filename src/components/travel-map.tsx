@@ -28,10 +28,26 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
+
+/** 지도 위를 덮고 있는 UI(바텀시트, 결과 카드 등)의 화면 픽셀 크기 */
+export interface ScreenInsets {
+  top?: number;
+  bottom?: number;
+}
+
+export interface FocusOptions {
+  /** 최대 확대 배율 (기본 16) */
+  maxScale?: number;
+  /** 보이는 영역에서 대상이 차지할 비율 (기본 0.5) */
+  fill?: number;
+  /** 가려진 부분을 뺀 나머지 영역의 가운데에 대상을 둔다. */
+  insets?: ScreenInsets;
+}
 
 export interface TravelMapHandle {
-  focusArea: (area: MapArea) => void;
-  focusBounds: (bounds: Bounds, maxScale?: number) => void;
+  focusArea: (area: MapArea, options?: FocusOptions) => void;
+  focusBounds: (bounds: Bounds, options?: FocusOptions) => void;
   reset: () => void;
   /** 뽑기 연출. 리렌더 없이 DOM 속성만 바꿔 빠르게 깜빡일 수 있게 한다. */
   draw: {
@@ -57,6 +73,8 @@ interface TravelMapProps {
   selectedId: string | null;
   /** 뽑기로 정한 다음 여행지 (점선 테두리) */
   challengeId?: string | null;
+  /** 줌 버튼을 숨긴다 (뽑기 연출 중 등) */
+  isControlsHidden?: boolean;
   onSelect: (area: MapArea | null) => void;
 }
 
@@ -67,6 +85,8 @@ const MAX_ZOOM = 40;
  */
 const DETAIL_MIN_SCREEN_SCALE = 2.5;
 const LABEL_FONT_PX = 11;
+/** 줌하는 중 선 두께·글자 크기를 다시 맞추는 배율 변화 (log, 약 25%) */
+const RESTYLE_DRIFT = Math.log(1.25);
 
 /**
  * 지역 이름이 영역 안에 들어갈 만큼 확대됐을 때만 표시해 겹침을 줄인다.
@@ -91,34 +111,78 @@ function labelMinScale(name: string, bounds: Bounds) {
  *  - overview: 그룹은 하나의 영역, 대표 사진 한 장
  *  - detail:   그룹을 구성 지역으로 나눠 표시
  */
-/** viewBox 를 화면에 맞출 때의 배율 (preserveAspectRatio meet) */
-function fitScale(svg: SVGSVGElement) {
-  const vb = svg.viewBox.baseVal;
-  return Math.min(svg.clientWidth / vb.width, svg.clientHeight / vb.height);
+/**
+ * SVG 요소 크기와 viewBox 의 관계 (preserveAspectRatio="xMidYMid meet").
+ * 줌 이벤트마다 clientWidth 를 읽으면 레이아웃이 강제되므로 크기가 바뀔 때만 잰다.
+ */
+interface Frame {
+  width: number;
+  height: number;
+  /** viewBox 1 단위 = 화면 fit px */
+  fit: number;
+  /** viewBox 원점의 화면 위치 */
+  offsetX: number;
+  offsetY: number;
 }
 
+function measureFrame(svg: SVGSVGElement, mapWidth: number, mapHeight: number): Frame {
+  const width = svg.clientWidth || 1;
+  const height = svg.clientHeight || 1;
+  const fit = Math.min(width / mapWidth, height / mapHeight);
+  return {
+    width,
+    height,
+    fit,
+    offsetX: (width - mapWidth * fit) / 2,
+    offsetY: (height - mapHeight * fit) / 2,
+  };
+}
+
+/** 화면 좌표 → viewBox 좌표 */
+const toViewBox = (f: Frame, x: number, y: number): [number, number] => [
+  (x - f.offsetX) / f.fit,
+  (y - f.offsetY) / f.fit,
+];
+
 export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
-  function TravelMap({ map, fills, selectedId, challengeId, onSelect }, ref) {
+  function TravelMap(
+    { map, fills, selectedId, challengeId, isControlsHidden, onSelect },
+    ref,
+  ) {
     const svgRef = useRef<SVGSVGElement>(null);
     const viewportRef = useRef<SVGGElement>(null);
     const labelsRef = useRef<SVGGElement>(null);
     const litRef = useRef<SVGPathElement>(null);
     const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
     const [hovered, setHovered] = useState<MapArea | null>(null);
+    const hasFinePointer = useMediaQuery("(pointer: fine)", true);
+
+    const frameRef = useRef<Frame | null>(null);
 
     useEffect(() => {
       const svg = svgRef.current;
       if (!svg) return;
+      const frame = () =>
+        (frameRef.current ??= measureFrame(svg, map.width, map.height));
 
-      const apply = (t: ZoomTransform) => {
+      let lastZoom = "";
+      /** --px 를 마지막으로 맞춘 화면 배율 */
+      let styledScale = 0;
+      const apply = (t: ZoomTransform, settled = false) => {
         viewportRef.current?.setAttribute("transform", t.toString());
         // viewBox → 화면 픽셀 배율까지 반영해 화면 기준으로 판단한다.
-        const screenScale = t.k * fitScale(svg);
-        svg.dataset.zoom =
+        const screenScale = t.k * frame().fit;
+        // 선 두께·글자 크기(--px)를 바꾸면 지도의 모든 요소 스타일을 다시 계산하므로
+        // 줌하는 동안에는 배율이 크게 달라졌을 때만, 끝나면 정확히 맞춘다.
+        const drift = Math.abs(Math.log(screenScale / styledScale));
+        if (!(settled ? drift > 0.001 : drift > RESTYLE_DRIFT)) return;
+        styledScale = screenScale;
+        svg.style.setProperty("--px", `${1 / screenScale}px`);
+        const zoomLevel =
           screenScale >= DETAIL_MIN_SCREEN_SCALE ? "detail" : "overview";
+        if (zoomLevel !== lastZoom) svg.dataset.zoom = lastZoom = zoomLevel;
         const labels = labelsRef.current;
         if (labels) {
-          labels.style.fontSize = `${LABEL_FONT_PX / screenScale}px`;
           for (const text of labels.children as HTMLCollectionOf<SVGTextElement>) {
             const visible = screenScale >= Number(text.dataset.minScale);
             if (visible !== (text.style.display !== "none"))
@@ -127,19 +191,32 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
         }
       };
 
+      // 지도 둘레에 여유를 둬, 가장자리 지역(제주 등)도 시트·카드에 가리지 않는 곳까지 옮길 수 있게 한다.
+      const padX = map.width * 0.25;
+      const padY = map.height * 0.5;
       const behavior = zoom<SVGSVGElement, unknown>()
         .scaleExtent([1, MAX_ZOOM])
+        // 기본값(viewBox)이 아닌 실제로 보이는 화면 전체를 기준으로 이동 범위를 정한다.
+        // 세로 화면에서는 viewBox 위아래로 남는 공간까지 지도로 쓸 수 있다.
+        .extent(() => {
+          const f = frame();
+          return [toViewBox(f, 0, 0), toViewBox(f, f.width, f.height)];
+        })
         .translateExtent([
-          [0, 0],
-          [map.width, map.height],
+          [-padX, -padY],
+          [map.width + padX, map.height + padY],
         ])
-        .on("zoom", (event) => apply(event.transform));
+        .on("zoom", (event) => apply(event.transform))
+        .on("end", (event) => apply(event.transform, true));
       zoomRef.current = behavior;
       select(svg).call(behavior).on("dblclick.zoom", null);
-      apply(zoomTransform(svg));
+      apply(zoomTransform(svg), true);
 
       // 패널이 열리고 닫혀 지도 크기가 바뀌어도 줌 단계를 다시 계산한다.
-      const observer = new ResizeObserver(() => apply(zoomTransform(svg)));
+      const observer = new ResizeObserver(() => {
+        frameRef.current = measureFrame(svg, map.width, map.height);
+        apply(zoomTransform(svg), true);
+      });
       observer.observe(svg);
       return () => {
         observer.disconnect();
@@ -148,24 +225,34 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
     }, [map.width, map.height]);
 
     const focusBounds = useCallback(
-      (bounds: Bounds, maxScale = 16) => {
+      (bounds: Bounds, { maxScale = 16, fill = 0.5, insets }: FocusOptions = {}) => {
         const svg = svgRef.current;
         const behavior = zoomRef.current;
         if (!svg || !behavior) return;
+        const f = (frameRef.current ??= measureFrame(svg, map.width, map.height));
         const [[x0, y0], [x1, y1]] = bounds;
-        // 화면에 실제로 보이는 범위(viewBox 단위) 기준으로 영역이 절반쯤 차도록 확대한다.
-        const fit = fitScale(svg);
-        const visibleWidth = svg.clientWidth / fit;
-        const visibleHeight = svg.clientHeight / fit;
+        const top = insets?.top ?? 0;
+        const bottom = insets?.bottom ?? 0;
+        // 가려지지 않은 화면 영역 (너무 좁아지면 화면의 40% 는 남긴다)
+        const visibleHeight = Math.max(f.height - top - bottom, f.height * 0.4);
         const scale = Math.max(
           1,
           Math.min(
             maxScale,
-            0.5 / Math.max((x1 - x0) / visibleWidth, (y1 - y0) / visibleHeight),
+            fill /
+              Math.max(
+                (x1 - x0) / (f.width / f.fit),
+                (y1 - y0) / (visibleHeight / f.fit),
+              ),
           ),
         );
+        const [cx, cy] = toViewBox(
+          f,
+          f.width / 2,
+          Math.min(top, f.height - visibleHeight) + visibleHeight / 2,
+        );
         const t = zoomIdentity
-          .translate(map.width / 2, map.height / 2)
+          .translate(cx, cy)
           .scale(scale)
           .translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
         select(svg).transition().duration(650).call(behavior.transform, t);
@@ -174,7 +261,7 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
     );
 
     const focusArea = useCallback(
-      (area: MapArea) => focusBounds(area.bounds),
+      (area: MapArea, options?: FocusOptions) => focusBounds(area.bounds, options),
       [focusBounds],
     );
 
@@ -296,19 +383,7 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
                 filter="url(#selected-shadow)"
               />
             )}
-            <g ref={labelsRef} className="region-labels">
-              {map.regions.map((r) => (
-                <text
-                  key={r.id}
-                  x={r.centroid[0]}
-                  y={r.centroid[1]}
-                  data-min-scale={labelMinScale(r.name, r.bounds)}
-                  style={{ display: "none" }}
-                >
-                  {r.name}
-                </text>
-              ))}
-            </g>
+            <RegionLabels ref={labelsRef} regions={map.regions} />
           </g>
         </svg>
 
@@ -330,30 +405,37 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
           )}
         </div>
 
-        <div className="absolute bottom-3 right-3">
-          <Card padding={1} elevation="low">
-            <VStack gap={0.5}>
-              <IconButton
-                label="확대"
-                variant="ghost"
-                icon={<Icon icon={Plus} />}
-                onClick={() => zoomBy(1.6)}
-              />
-              <IconButton
-                label="축소"
-                variant="ghost"
-                icon={<Icon icon={Minus} />}
-                onClick={() => zoomBy(1 / 1.6)}
-              />
-              <IconButton
-                label="전체 보기"
-                variant="ghost"
-                icon={<Icon icon={Scan} />}
-                onClick={reset}
-              />
-            </VStack>
-          </Card>
-        </div>
+        {!isControlsHidden && (
+          <div className="absolute bottom-3 right-3">
+            <Card padding={1} elevation="low">
+              <VStack gap={0.5}>
+                {/* 터치 기기는 두 손가락으로 확대·축소하므로 전체 보기만 둔다. */}
+                {hasFinePointer && (
+                  <>
+                    <IconButton
+                      label="확대"
+                      variant="ghost"
+                      icon={<Icon icon={Plus} />}
+                      onClick={() => zoomBy(1.6)}
+                    />
+                    <IconButton
+                      label="축소"
+                      variant="ghost"
+                      icon={<Icon icon={Minus} />}
+                      onClick={() => zoomBy(1 / 1.6)}
+                    />
+                  </>
+                )}
+                <IconButton
+                  label="전체 보기"
+                  variant="ghost"
+                  icon={<Icon icon={Scan} />}
+                  onClick={reset}
+                />
+              </VStack>
+            </Card>
+          </div>
+        )}
       </div>
     );
   },
@@ -388,8 +470,9 @@ const AreasLayer = memo(function AreasLayer({
             data-state={fill ? "visited" : "unvisited"}
             data-grouped={a.kind === "region" && a.groupId ? "" : undefined}
             onClick={() => onSelect(a)}
-            onMouseEnter={() => onHover(a)}
-            onMouseLeave={() => onHover(null)}
+            // 터치에서는 탭할 때마다 hover 카드가 떠서 남으므로 마우스일 때만 쓴다.
+            onPointerEnter={(e) => e.pointerType === "mouse" && onHover(a)}
+            onPointerLeave={(e) => e.pointerType === "mouse" && onHover(null)}
           >
             <title>{`${a.parentName ?? ""} ${a.name}`.trim()}</title>
             <path className="region-base" d={a.path} />
@@ -418,3 +501,30 @@ const AreasLayer = memo(function AreasLayer({
     </g>
   );
 });
+
+/**
+ * 지역 이름. 표시 여부와 글자 크기는 줌할 때 DOM 에서 직접 바꾸므로,
+ * hover 등으로 지도가 다시 그려져도 250여 개 text 를 다시 만들지 않게 memo 로 분리한다.
+ */
+const RegionLabels = memo(
+  forwardRef<SVGGElement, { regions: CountryMap["regions"] }>(function RegionLabels(
+    { regions },
+    ref,
+  ) {
+    return (
+      <g ref={ref} className="region-labels">
+        {regions.map((r) => (
+          <text
+            key={r.id}
+            x={r.centroid[0]}
+            y={r.centroid[1]}
+            data-min-scale={labelMinScale(r.name, r.bounds)}
+            style={{ display: "none" }}
+          >
+            {r.name}
+          </text>
+        ))}
+      </g>
+    );
+  }),
+);

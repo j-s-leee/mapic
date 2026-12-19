@@ -2,7 +2,7 @@
 
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { DialogHeader } from "@astryxdesign/core/Dialog";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -33,12 +33,14 @@ import {
   distanceKm,
   drawCandidates,
   DRAW_RANGES,
+  drawViewBounds,
   pickOne,
   type DrawRangeId,
 } from "@/lib/draw/draw";
 import type { CountryMap, RegionShape } from "@/lib/geo/types";
 import type { TravelProfile } from "@/lib/travel/types";
 import type { AreaFill, TravelMapHandle } from "../travel-map";
+import { ResponsiveDialog } from "../responsive-dialog";
 import { HomeRegionPicker } from "./home-region-picker";
 import { ShareDialog } from "./share-dialog";
 import { SlotText } from "./slot-text";
@@ -46,8 +48,12 @@ import { useDrawSound } from "./use-draw-sound";
 
 /** 다시 뽑기 허용 횟수. 무제한이면 원하는 곳이 나올 때까지 돌리게 되어 결과의 무게가 사라진다. */
 const REROLLS_PER_DRAW = 1;
-/** 시작 전 줌 아웃·후보 강조가 자리 잡는 시간 */
-const PREPARE_MS = 500;
+/** 시작 전 지도 이동·후보 강조가 자리 잡는 시간 (지도 이동 650ms) */
+const PREPARE_MS = 650;
+/** 뽑는 중 위쪽 상태 카드가 덮는 높이 (px) */
+const SPIN_CARD_INSET = 76;
+/** 결과 카드가 화면 아래를 덮는 높이 (px) */
+const RESULT_CARD_INSET = 300;
 
 type Phase =
   | { name: "idle" }
@@ -127,13 +133,9 @@ export function DestinationDraw({
     clearTimers();
     mapRef.current?.draw.land(target.id);
     sound.land();
-    // 결과 카드가 화면 아래를 가리므로, 지역이 화면 위쪽에 오도록 아래로 여백을 두고 확대한다.
-    const [[x0, y0], [x1, y1]] = target.bounds;
+    // 결과 카드가 화면 아래를 가리므로, 지역이 카드 위 남는 영역 가운데에 오게 확대한다.
     schedule(650, () =>
-      mapRef.current?.focusBounds([
-        [x0, y0],
-        [x1, y1 + (y1 - y0) * 0.9],
-      ]),
+      mapRef.current?.focusArea(target, { insets: { bottom: RESULT_CARD_INSET } }),
     );
     schedule(900, () => setPhase({ name: "result", candidates: pool, target }));
   };
@@ -145,7 +147,11 @@ export function DestinationDraw({
     setPhase({ name: "spinning", candidates: pool, target });
     onActiveChange(true);
     const handle = mapRef.current;
-    handle?.reset();
+    // 근교·당일치기는 후보와 거주지가 모인 곳으로 확대해서 돌린다. 전국이면 전체 지도.
+    const view = drawViewBounds(pool, home, effectiveRange);
+    if (view)
+      handle?.focusBounds(view, { fill: 0.92, maxScale: 12, insets: { top: SPIN_CARD_INSET } });
+    else handle?.reset();
     handle?.draw.start(pool.map((r) => r.id));
 
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -209,9 +215,10 @@ export function DestinationDraw({
         </FloatingSlot>
       )}
 
-      <Dialog
+      <ResponsiveDialog
         isOpen={phase.name === "setup"}
         onOpenChange={(open) => !open && setPhase({ name: "idle" })}
+        label="다음 여행지 뽑기"
         width={480}
       >
         <VStack gap={4}>
@@ -229,7 +236,7 @@ export function DestinationDraw({
 
           <SelectableCardGroup
             label="어디까지 갈까요?"
-            description="거리는 지역 중심 사이의 직선거리 기준이에요."
+            description="우리 집에서 지역 중심까지의 직선거리예요."
             value={effectiveRange}
             onChange={(v: string) => setRange(v as DrawRangeId)}
             controlClassName="grid! grid-cols-3 gap-2"
@@ -295,7 +302,7 @@ export function DestinationDraw({
             />
           </HStack>
         </VStack>
-      </Dialog>
+      </ResponsiveDialog>
 
       {phase.name === "spinning" && (
         <FloatingSlot placement="top">
@@ -303,11 +310,10 @@ export function DestinationDraw({
             <HStack gap={3} vAlign="center" paddingInlineStart={2}>
               <Spinner size="sm" aria-label="뽑는 중" />
               <Text>
-                빈칸{" "}
                 <Text weight="semibold" hasTabularNumbers>
                   {phase.candidates.length}
                 </Text>
-                곳 중에서 고르는 중…
+                곳 중 고르는 중…
               </Text>
               <Button
                 label="건너뛰기"

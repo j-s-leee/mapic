@@ -4,7 +4,7 @@ import type { Topology } from "topojson-specification";
 import { describe, expect, it } from "vitest";
 import { KOREA } from "@/lib/geo/countries";
 import { buildCountryMap } from "@/lib/geo/load";
-import { buildSpin, distanceKm, drawCandidates } from "../draw";
+import { buildSpin, distanceKm, drawCandidates, drawViewBounds } from "../draw";
 
 const topology = JSON.parse(
   readFileSync(join(process.cwd(), "public", KOREA.topoUrl), "utf8"),
@@ -93,5 +93,25 @@ describe("buildSpin", () => {
     const frames = buildSpin(two, two[1].id, seeded(2));
     expect(frames.at(-1)!.id).toBe(two[1].id);
     expect(buildSpin(two.slice(0, 1), two[0].id)).toHaveLength(1);
+  });
+});
+
+describe("drawViewBounds", () => {
+  const home = byName("해운대구");
+  const contains = (outer: number[][], inner: number[][]) =>
+    outer[0][0] <= inner[0][0] &&
+    outer[0][1] <= inner[0][1] &&
+    outer[1][0] >= inner[1][0] &&
+    outer[1][1] >= inner[1][1];
+
+  it("근교는 후보와 거주지를 모두 담고 전국보다 좁다", () => {
+    const pool = drawCandidates(map.regions, { visitedIds: new Set(), home, range: "nearby" });
+    const bounds = drawViewBounds(pool, home, "nearby")!;
+    for (const r of [...pool, home]) expect(contains(bounds, r.bounds)).toBe(true);
+    expect(bounds[1][0] - bounds[0][0]).toBeLessThan(map.width / 2);
+  });
+
+  it("전국이면 지도 전체를 쓴다", () => {
+    expect(drawViewBounds(map.regions, home, "nationwide")).toBeNull();
   });
 });

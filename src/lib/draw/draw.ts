@@ -1,4 +1,4 @@
-import type { RegionShape } from "@/lib/geo/types";
+import type { Bounds, RegionShape } from "@/lib/geo/types";
 
 /**
  * 다음 여행지 뽑기.
@@ -16,8 +16,8 @@ export interface DrawRange {
 }
 
 export const DRAW_RANGES: DrawRange[] = [
-  { id: "nearby", label: "근교", maxKm: 50, description: "집에서 50km 이내" },
-  { id: "daytrip", label: "당일치기", maxKm: 120, description: "집에서 120km 이내" },
+  { id: "nearby", label: "근교", maxKm: 50, description: "50km 이내" },
+  { id: "daytrip", label: "당일치기", maxKm: 120, description: "120km 이내" },
   { id: "nationwide", label: "전국", maxKm: null, description: "어디든" },
 ];
 
@@ -54,6 +54,30 @@ export function drawCandidates(regions: RegionShape[], opts: CandidateOptions) {
       return distanceKm(opts.home.center, r.center) <= maxKm;
     return true;
   });
+}
+
+/**
+ * 뽑는 동안 보여줄 지도 범위. 거리 제한이 있으면 후보와 거주지를 모두 담는 범위,
+ * 전국이면 null (지도 전체).
+ */
+export function drawViewBounds(
+  pool: RegionShape[],
+  home: RegionShape | null,
+  range: DrawRangeId,
+): Bounds | null {
+  if (drawRange(range).maxKm === null || pool.length === 0) return null;
+  const all = home ? [...pool, home] : pool;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { bounds } of all) {
+    x0 = Math.min(x0, bounds[0][0]);
+    y0 = Math.min(y0, bounds[0][1]);
+    x1 = Math.max(x1, bounds[1][0]);
+    y1 = Math.max(y1, bounds[1][1]);
+  }
+  return [
+    [x0, y0],
+    [x1, y1],
+  ];
 }
 
 export type Random = () => number;
