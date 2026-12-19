@@ -329,6 +329,8 @@ export function DestinationDraw({
           onAccept={() => accept(phase.target)}
           onShare={() => setSharing(true)}
           onReroll={() => {
+            // 화면을 잠갔다 오는 등으로 오디오가 멈췄을 수 있어 탭할 때마다 다시 깨운다.
+            sound.unlock();
             setRerollsLeft((n) => n - 1);
             spin(phase.candidates.filter((r) => r.id !== phase.target.id));
           }}
