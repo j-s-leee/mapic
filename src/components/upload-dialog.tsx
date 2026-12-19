@@ -6,6 +6,7 @@ import { locateRegion } from "@/lib/geo/locate";
 import type { RegionShape } from "@/lib/geo/types";
 import { processPhoto, type ProcessedPhoto } from "@/lib/photos/process";
 import type { NewPhoto } from "@/lib/travel/types";
+import { RegionSelect } from "./region-select";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -45,17 +46,6 @@ export function UploadDialog({
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const grouped = useMemo(() => {
-    const groups = new Map<string, RegionShape[]>();
-    for (const r of regions) {
-      const key = r.parentName ?? "";
-      groups.set(key, [...(groups.get(key) ?? []), r]);
-    }
-    for (const list of groups.values())
-      list.sort((a, b) => a.name.localeCompare(b.name, "ko"));
-    return [...groups.entries()];
-  }, [regions]);
 
   const regionById = useMemo(
     () => new Map(regions.map((r) => [r.id, r])),
@@ -236,31 +226,19 @@ export function UploadDialog({
                       </p>
                     )}
                     {d.status === "ready" && (
-                      <select
+                      <RegionSelect
+                        regions={regions}
                         value={d.regionId}
-                        onChange={(e) =>
+                        onChange={(regionId) =>
                           setDrafts((prev) =>
                             prev.map((x) =>
                               x.key === d.key
-                                ? { ...x, regionId: e.target.value, regionSource: "manual" }
+                                ? { ...x, regionId, regionSource: "manual" }
                                 : x,
                             ),
                           )
                         }
-                        className="h-8 w-full rounded-md border border-border bg-background px-2 text-sm"
-                        aria-label="지역 선택"
-                      >
-                        <option value="">지역 선택…</option>
-                        {grouped.map(([parent, list]) => (
-                          <optgroup key={parent} label={parent}>
-                            {list.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                {parent} {r.name}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
+                      />
                     )}
                   </div>
                   <Button

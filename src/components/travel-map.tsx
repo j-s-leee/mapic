@@ -16,6 +16,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -27,6 +28,13 @@ export interface TravelMapHandle {
   focusArea: (area: MapArea) => void;
   focusBounds: (bounds: Bounds, maxScale?: number) => void;
   reset: () => void;
+  /** 뽑기 연출. 리렌더 없이 DOM 속성만 바꿔 빠르게 깜빡일 수 있게 한다. */
+  draw: {
+    start: (candidateIds: string[]) => void;
+    light: (regionId: string | null) => void;
+    land: (regionId: string) => void;
+    end: () => void;
+  };
 }
 
 /** 지도 영역을 채울 사진 */
@@ -42,6 +50,8 @@ interface TravelMapProps {
   /** 영역 ID(시/군/구 또는 그룹) → 채울 사진 (VISITED 상태) */
   fills: Map<string, AreaFill>;
   selectedId: string | null;
+  /** 뽑기로 정한 다음 여행지 (점선 테두리) */
+  challengeId?: string | null;
   onSelect: (area: MapArea | null) => void;
 }
 
@@ -83,10 +93,11 @@ function fitScale(svg: SVGSVGElement) {
 }
 
 export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
-  function TravelMap({ map, fills, selectedId, onSelect }, ref) {
+  function TravelMap({ map, fills, selectedId, challengeId, onSelect }, ref) {
     const svgRef = useRef<SVGSVGElement>(null);
     const viewportRef = useRef<SVGGElement>(null);
     const labelsRef = useRef<SVGGElement>(null);
+    const litRef = useRef<SVGPathElement>(null);
     const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
     const [hovered, setHovered] = useState<MapArea | null>(null);
 
@@ -176,11 +187,55 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
       select(svg).transition().duration(500).call(behavior.transform, zoomIdentity);
     }, []);
 
-    useImperativeHandle(ref, () => ({ focusArea, focusBounds, reset }), [
+    const draw = useMemo(() => {
+      const regionEl = (id: string) =>
+        svgRef.current?.querySelector<SVGGElement>(
+          `.regions-layer .region[data-id="${CSS.escape(id)}"]`,
+        ) ?? null;
+      const pathOf = new Map(map.regions.map((r) => [r.id, r.path]));
+      const clear = (attr: string) =>
+        svgRef.current
+          ?.querySelectorAll(`[${attr}]`)
+          .forEach((el) => el.removeAttribute(attr));
+      return {
+        start(candidateIds: string[]) {
+          const svg = svgRef.current;
+          if (!svg) return;
+          clear("data-candidate");
+          clear("data-landed");
+          for (const id of candidateIds) regionEl(id)?.setAttribute("data-candidate", "");
+          svg.dataset.draw = "spinning";
+        },
+        light(regionId: string | null) {
+          // SVG 는 z-index 가 없으므로 강조는 맨 위의 별도 path 로 그린다.
+          const lit = litRef.current;
+          if (!lit) return;
+          lit.setAttribute("d", (regionId && pathOf.get(regionId)) || "");
+        },
+        land(regionId: string) {
+          this.light(regionId);
+          regionEl(regionId)?.setAttribute("data-landed", "");
+          if (svgRef.current) svgRef.current.dataset.draw = "landed";
+        },
+        end() {
+          this.light(null);
+          clear("data-candidate");
+          clear("data-landed");
+          delete svgRef.current?.dataset.draw;
+        },
+      };
+    }, [map.regions]);
+
+    useImperativeHandle(ref, () => ({ focusArea, focusBounds, reset, draw }), [
       focusArea,
       focusBounds,
       reset,
+      draw,
     ]);
+
+    const challenge = challengeId
+      ? (map.regions.find((r) => r.id === challengeId) ?? null)
+      : null;
 
     const selected = selectedId
       ? (map.regions.find((r) => r.id === selectedId) ??
@@ -224,6 +279,10 @@ export const TravelMap = forwardRef<TravelMapHandle, TravelMapProps>(
             />
             <path className="level1-borders" d={map.level1Borders} />
             <path className="country-outline" d={map.outline} />
+            <path ref={litRef} className="draw-lit" d="" />
+            {challenge && (
+              <path key={challenge.id} className="region-challenge" d={challenge.path} />
+            )}
             {selected && (
               <path
                 key={selected.id}
@@ -306,6 +365,7 @@ const AreasLayer = memo(function AreasLayer({
           <g
             key={a.id}
             className="region"
+            data-id={a.id}
             data-state={fill ? "visited" : "unvisited"}
             data-grouped={a.kind === "region" && a.groupId ? "" : undefined}
             onClick={() => onSelect(a)}

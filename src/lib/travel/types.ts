@@ -17,6 +17,7 @@ export interface Photo {
   sample?: boolean;
 }
 
+import type { DrawRangeId } from "@/lib/draw/draw";
 import type { PhotoCrop } from "./crop";
 
 /**
@@ -29,6 +30,30 @@ export interface RegionSelection {
   /** 지역 안에서 사진이 보이는 위치. 없으면 가운데 */
   crop?: PhotoCrop;
   updatedAt: string;
+}
+
+/**
+ * 거주지. 당일치기·근교 뽑기의 기준이 된다.
+ * 개인정보 보호를 위해 좌표는 저장하지 않고 시/군/구 ID 만 저장한다.
+ */
+export interface HomeRegion {
+  regionId: string;
+  /** 현재 위치로 찾았는지, 직접 골랐는지 */
+  source: "gps" | "manual";
+  updatedAt: string;
+}
+
+/** 뽑기로 정한 다음 여행지. 그 지역에 대표 사진을 지정하면 완료된다. */
+export interface TravelChallenge {
+  regionId: string;
+  /** 근교 / 당일치기 / 전국 */
+  range: DrawRangeId;
+  drawnAt: string;
+}
+
+export interface TravelProfile {
+  home: HomeRegion | null;
+  challenge: TravelChallenge | null;
 }
 
 export type ImageVariant = "original" | "thumbnail";
@@ -57,4 +82,6 @@ export interface TravelRepository {
     crop?: PhotoCrop,
   ): Promise<RegionSelection>;
   clearSelection(regionId: string): Promise<void>;
+  getProfile(): Promise<TravelProfile>;
+  updateProfile(patch: Partial<TravelProfile>): Promise<TravelProfile>;
 }

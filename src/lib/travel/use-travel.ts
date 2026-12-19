@@ -14,6 +14,7 @@ import type {
   NewPhoto,
   Photo,
   RegionSelection,
+  TravelProfile,
   TravelRepository,
 } from "./types";
 
@@ -28,7 +29,11 @@ const urlKey = (id: string, variant: ImageVariant) => `${id}/${variant}`;
 
 function loadAll() {
   const repo = getRepository();
-  return Promise.all([repo.listPhotos(), repo.listSelections()]);
+  return Promise.all([
+    repo.listPhotos(),
+    repo.listSelections(),
+    repo.getProfile(),
+  ]);
 }
 
 function resolveUrls(ids: string[], variant: ImageVariant) {
@@ -47,6 +52,10 @@ export function useTravel() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [selections, setSelections] = useState<RegionSelection[]>([]);
   const [urls, setUrls] = useState<UrlMap>({});
+  const [profile, setProfile] = useState<TravelProfile>({
+    home: null,
+    challenge: null,
+  });
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,9 +70,10 @@ export function useTravel() {
 
   useEffect(() => {
     loadAll()
-      .then(([p, s]) => {
+      .then(([p, s, prof]) => {
         setPhotos(p);
         setSelections(s);
+        setProfile(prof);
       })
       .catch((e: unknown) =>
         setError(e instanceof Error ? e.message : "저장소를 열지 못했습니다"),
@@ -180,9 +190,15 @@ export function useTravel() {
     [reload],
   );
 
+  const updateProfile = useCallback(async (patch: Partial<TravelProfile>) => {
+    setProfile(await getRepository().updateProfile(patch));
+  }, []);
+
   return {
     ready,
     error,
+    profile,
+    updateProfile,
     photos,
     selections,
     selectionByRegion,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Crop, ImagePlus, MapPin, Trash2, X } from "lucide-react";
+import { Check, Crop, Flag, ImagePlus, MapPin, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { MapArea } from "@/lib/geo/types";
 import type { PhotoCrop } from "@/lib/travel/crop";
@@ -19,6 +19,8 @@ interface RegionPanelProps {
   selection: RegionSelection | undefined;
   /** 그룹일 때 방문한 구성 지역 수 */
   visitedMembers?: number;
+  /** 뽑기로 정한 다음 여행지인지 */
+  isChallenge?: boolean;
   travel: Pick<
     TravelState,
     "imageUrl" | "ensureUrls" | "deletePhoto" | "photoSize"
@@ -35,6 +37,7 @@ export function RegionPanel({
   photos,
   selection,
   visitedMembers = 0,
+  isChallenge = false,
   travel,
   onApply,
   onClear,
@@ -94,6 +97,11 @@ export function RegionPanel({
             {selection && (
               <span className="ml-2 inline-flex items-center gap-1 text-primary">
                 <MapPin className="size-3" /> 방문
+              </span>
+            )}
+            {isChallenge && (
+              <span className="ml-2 inline-flex items-center gap-1 text-primary">
+                <Flag className="size-3" /> 도전 중
               </span>
             )}
           </p>

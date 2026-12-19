@@ -61,12 +61,31 @@ create table public.region_selections (
   unique (user_id, region_id)
 );
 
+-- 거주지: 근교·당일치기 뽑기의 기준. 좌표는 저장하지 않고 시/군/구만 저장한다.
+alter table public.users
+  add column home_region_id text references public.regions (id);
+
+-- 다음 여행지 뽑기로 정한 도전. 그 지역에 대표 사진을 지정하면 completed_at 이 채워진다.
+create table public.destination_challenges (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null references public.users (id) on delete cascade,
+  region_id     text not null references public.regions (id),
+  draw_range    text not null check (draw_range in ('nearby', 'daytrip', 'nationwide')),
+  drawn_at      timestamptz not null default now(),
+  completed_at  timestamptz
+);
+
+-- 사용자당 진행 중인 도전은 하나
+create unique index destination_challenges_active_idx
+  on public.destination_challenges (user_id) where completed_at is null;
+
 -- ---------- Row Level Security ----------
 
 alter table public.users enable row level security;
 alter table public.regions enable row level security;
 alter table public.photos enable row level security;
 alter table public.region_selections enable row level security;
+alter table public.destination_challenges enable row level security;
 
 create policy "regions are public" on public.regions
   for select using (true);
@@ -80,6 +99,9 @@ create policy "photos owner all" on public.photos
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 create policy "selections owner all" on public.region_selections
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create policy "challenges owner all" on public.destination_challenges
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 -- 대표 사진은 같은 사용자의, 그 지역(또는 묶음에 속한 지역)의 사진이어야 한다.

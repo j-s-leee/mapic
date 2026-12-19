@@ -21,6 +21,7 @@
   --level1-stroke: #a8998a;
   --region-selected: #e2572f;
   --label: #3b332b;
+  --region-candidate: #f3d9c8;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -41,6 +42,7 @@
     --level1-stroke: #6c6252;
     --region-selected: #f06a43;
     --label: #f1ece4;
+    --region-candidate: #4a3226;
   }
 }
 
@@ -158,4 +160,127 @@ body {
 }
 .travel-map[data-zoom="detail"] .groups-layer {
   display: none;
+}
+
+/* ---------- 다음 여행지 뽑기 ---------- */
+
+/* 뽑는 동안은 조작을 막고, 묶인 그룹도 구 단위로 펼친다. */
+.travel-map[data-draw] {
+  pointer-events: none;
+}
+.travel-map[data-draw] .groups-layer {
+  display: none;
+}
+.travel-map[data-draw] .regions-layer .region[data-grouped] {
+  display: inline;
+}
+
+/* 이미 가본 곳(후보가 아닌 곳)은 어둡게, 빈칸은 떠오르게 */
+.travel-map .region {
+  transition: opacity 300ms;
+}
+.travel-map[data-draw] .region:not([data-candidate]) {
+  opacity: 0.25;
+}
+.travel-map[data-draw] .region[data-candidate] .region-base {
+  fill: var(--region-candidate);
+}
+
+.travel-map .draw-lit {
+  fill: var(--primary);
+  stroke: #fff;
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px var(--primary));
+}
+.travel-map:not([data-draw]) .draw-lit {
+  display: none;
+}
+.travel-map[data-draw="landed"] .draw-lit {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: draw-land 900ms cubic-bezier(0.2, 0.8, 0.3, 1) 2;
+}
+
+@keyframes draw-land {
+  0% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 6px var(--primary));
+  }
+  35% {
+    transform: scale(1.35);
+    filter: drop-shadow(0 0 18px var(--primary));
+  }
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 6px var(--primary));
+  }
+}
+
+/* 도전 중인 다음 여행지 */
+.travel-map .region-challenge {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2px;
+  stroke-dasharray: 6 4;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  animation: challenge-dash 1.2s linear infinite;
+}
+
+@keyframes challenge-dash {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+/* 결과 카드의 지역 이름: 슬롯처럼 굴러가다 멈춤 */
+.slot-char {
+  display: inline-block;
+  height: 1.2em;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.slot-reel {
+  display: flex;
+  flex-direction: column;
+  animation: slot-roll var(--slot-duration, 700ms) cubic-bezier(0.15, 0.85, 0.35, 1.05) both;
+  animation-delay: var(--slot-delay, 0ms);
+}
+.slot-reel > span {
+  height: 1.2em;
+  line-height: 1.2em;
+}
+@keyframes slot-roll {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(-1.2em * var(--slot-steps)));
+  }
+}
+
+.draw-card-enter {
+  animation: draw-card-enter 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+@keyframes draw-card-enter {
+  from {
+    transform: translateY(24px) scale(0.96);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .travel-map[data-draw="landed"] .draw-lit,
+  .travel-map .region-challenge,
+  .slot-reel,
+  .draw-card-enter {
+    animation: none;
+  }
+  .slot-reel {
+    transform: translateY(calc(-1.2em * var(--slot-steps)));
+  }
 }

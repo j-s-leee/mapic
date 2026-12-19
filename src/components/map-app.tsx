@@ -1,12 +1,13 @@
 "use client";
 
-import { ImagePlus, Loader2 } from "lucide-react";
+import { Flag, ImagePlus, Loader2, PartyPopper } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_COUNTRY } from "@/lib/geo/countries";
 import { loadCountryMap } from "@/lib/geo/load";
 import type { CountryMap, MapArea } from "@/lib/geo/types";
 import type { RegionSelection } from "@/lib/travel/types";
 import { useTravel } from "@/lib/travel/use-travel";
+import { DestinationDraw } from "./draw/destination-draw";
 import { RegionPanel } from "./region-panel";
 import { TravelMap, type AreaFill, type TravelMapHandle } from "./travel-map";
 import { TravelStats } from "./travel-stats";
@@ -18,6 +19,8 @@ export function MapApp() {
   const [mapError, setMapError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  /** 다음 여행지 뽑기 연출 중 */
+  const [drawing, setDrawing] = useState(false);
   const mapRef = useRef<TravelMapHandle>(null);
   const travel = useTravel();
 
@@ -25,7 +28,9 @@ export function MapApp() {
     loadCountryMap(DEFAULT_COUNTRY)
       .then(setMap)
       .catch((e: unknown) =>
-        setMapError(e instanceof Error ? e.message : "지도를 불러오지 못했습니다"),
+        setMapError(
+          e instanceof Error ? e.message : "지도를 불러오지 못했습니다",
+        ),
       );
   }, []);
 
@@ -54,7 +59,11 @@ export function MapApp() {
         .map((id) => selectionByRegion.get(id))
         .filter((s): s is RegionSelection => !!s)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-      const fill = own ? toFill(own, true) : latest ? toFill(latest, false) : null;
+      const fill = own
+        ? toFill(own, true)
+        : latest
+          ? toFill(latest, false)
+          : null;
       if (fill) result.set(g.id, fill);
     }
     return result;
@@ -78,13 +87,26 @@ export function MapApp() {
 
   const selectedPhotos = useMemo(() => {
     if (!selected) return [];
-    if (selected.kind === "region") return photosByRegion.get(selected.id) ?? [];
+    if (selected.kind === "region")
+      return photosByRegion.get(selected.id) ?? [];
     return selected.memberIds
       .flatMap((id) => photosByRegion.get(id) ?? [])
       .sort((a, b) =>
         (b.takenAt ?? b.createdAt).localeCompare(a.takenAt ?? a.createdAt),
       );
   }, [selected, photosByRegion]);
+
+  const challenge = useMemo(
+    () =>
+      travel.profile.challenge
+        ? (map?.regions.find(
+            (r) => r.id === travel.profile.challenge!.regionId,
+          ) ?? null)
+        : null,
+    [map, travel.profile.challenge],
+  );
+  /** 뽑은 여행지에 대표 사진을 채우면 도전 완료 */
+  const challengeDone = challenge !== null && visitedIds.has(challenge.id);
 
   const handleSelect = useCallback((area: MapArea | null) => {
     setSelectedId(area?.id ?? null);
@@ -115,11 +137,17 @@ export function MapApp() {
             regions={map.regions}
             level1={map.level1}
             visitedIds={visitedIds}
-            onFocusLevel1={(area) => mapRef.current?.focusBounds(area.bounds, 6)}
+            onFocusLevel1={(area) =>
+              mapRef.current?.focusBounds(area.bounds, 6)
+            }
             photoCount={photos.length}
           />
         )}
-        <Button size="sm" className="hidden sm:inline-flex" onClick={() => setUploadOpen(true)}>
+        <Button
+          size="sm"
+          className="hidden sm:inline-flex"
+          onClick={() => setUploadOpen(true)}
+        >
           <ImagePlus /> 사진 등록
         </Button>
       </header>
@@ -132,6 +160,7 @@ export function MapApp() {
               map={map}
               fills={fills}
               selectedId={selectedId}
+              challengeId={challengeDone ? null : challenge?.id}
               onSelect={handleSelect}
             />
           ) : (
@@ -139,19 +168,63 @@ export function MapApp() {
               <Loader2 className="size-6 animate-spin" />
             </div>
           )}
-          {map && travel.ready && !selected && visitedIds.size === 0 && (
-            <p className="pointer-events-none absolute inset-x-0 bottom-6 mx-auto w-fit rounded-full bg-background/90 px-4 py-2 text-sm shadow ring-1 ring-border">
-              지역을 눌러 대표 사진으로 채워보세요
-            </p>
+          {map &&
+            travel.ready &&
+            !selected &&
+            !drawing &&
+            visitedIds.size === 0 &&
+            !challenge && (
+              <p className="pointer-events-none absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-background/90 px-4 py-2 text-sm shadow ring-1 ring-border">
+                지역을 눌러 대표 사진으로 채워보세요
+              </p>
+            )}
+          {challenge && !challengeDone && !selected && !drawing && (
+            <button
+              type="button"
+              onClick={() => handleSelect(challenge)}
+              className="absolute inset-x-0 top-3 mx-auto flex w-fit items-center gap-1.5 rounded-full bg-background/90 px-4 py-2 text-sm shadow ring-1 ring-border hover:bg-background"
+            >
+              <Flag className="size-4 text-primary" />
+              도전 중 · {challenge.parentName} {challenge.name}
+            </button>
           )}
-          <Button
-            size="icon"
-            className="absolute bottom-3 left-3 size-12 rounded-full shadow-lg sm:hidden"
-            aria-label="사진 등록"
-            onClick={() => setUploadOpen(true)}
-          >
-            <ImagePlus className="size-5!" />
-          </Button>
+          {challenge && challengeDone && (
+            <div className="absolute inset-x-3 top-3 z-10 mx-auto flex max-w-sm items-center gap-3 rounded-2xl bg-background px-4 py-3 shadow-lg ring-1 ring-border">
+              <PartyPopper className="size-6 shrink-0 text-primary" />
+              <p className="flex-1 text-sm">
+                <b>도전 완료!</b> {challenge.name}을(를) 사진으로 채웠어요.
+              </p>
+              <Button
+                size="sm"
+                onClick={() => void travel.updateProfile({ challenge: null })}
+              >
+                확인
+              </Button>
+            </div>
+          )}
+          {map && travel.ready && (
+            <DestinationDraw
+              map={map}
+              mapRef={mapRef}
+              visitedIds={visitedIds}
+              profile={travel.profile}
+              onUpdateProfile={travel.updateProfile}
+              onActiveChange={(active) => {
+                setDrawing(active);
+                if (active) setSelectedId(null);
+              }}
+            />
+          )}
+          {!drawing && (
+            <Button
+              size="icon"
+              className="absolute bottom-3 left-3 size-12 rounded-full shadow-lg sm:hidden"
+              aria-label="사진 등록"
+              onClick={() => setUploadOpen(true)}
+            >
+              <ImagePlus className="size-5!" />
+            </Button>
+          )}
         </div>
 
         {selected && (
@@ -160,6 +233,7 @@ export function MapApp() {
               key={selected.id}
               area={selected}
               photos={selectedPhotos}
+              isChallenge={!challengeDone && challenge?.id === selected.id}
               visitedMembers={
                 selected.kind === "group"
                   ? selected.memberIds.filter((id) => visitedIds.has(id)).length

@@ -5,11 +5,14 @@ import type {
   NewPhoto,
   Photo,
   RegionSelection,
+  TravelProfile,
   TravelRepository,
 } from "./types";
 
 const PHOTOS_KEY = "photos";
 const SELECTIONS_KEY = "selections";
+const PROFILE_KEY = "profile";
+const EMPTY_PROFILE: TravelProfile = { home: null, challenge: null };
 
 const blobKey = (photoId: string, variant: ImageVariant) =>
   `${photoId}/${variant}`;
@@ -113,6 +116,16 @@ export class LocalTravelRepository implements TravelRepository {
       (s) => s.regionId !== regionId,
     );
     await set(SELECTIONS_KEY, rest, this.meta);
+  }
+
+  async getProfile(): Promise<TravelProfile> {
+    return { ...EMPTY_PROFILE, ...(await get<TravelProfile>(PROFILE_KEY, this.meta)) };
+  }
+
+  async updateProfile(patch: Partial<TravelProfile>) {
+    const profile = { ...(await this.getProfile()), ...patch };
+    await set(PROFILE_KEY, profile, this.meta);
+    return profile;
   }
 
   private async dropSelectionsOf(photoId: string) {

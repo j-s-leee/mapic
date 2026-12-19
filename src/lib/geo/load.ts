@@ -54,6 +54,42 @@ function createProjection(
   return { projection, width: MAP_WIDTH, height };
 }
 
+/**
+ * 경위도 중심점. 폴리곤 바깥 고리들의 면적 가중 평면 중심을 쓴다.
+ * 시/군/구 크기에서는 구면 오차가 무시할 만하고, ring 방향에 영향받지 않는다.
+ */
+export function geoCenter(geometry: RegionGeometry): [number, number] {
+  const polygons =
+    geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  let total = 0;
+  let cx = 0;
+  let cy = 0;
+  for (const [ring] of polygons) {
+    let a = 0;
+    let rx = 0;
+    let ry = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      const cross = xj * yi - xi * yj;
+      a += cross;
+      rx += (xi + xj) * cross;
+      ry += (yi + yj) * cross;
+    }
+    if (a === 0) continue;
+    // ring 방향과 무관하도록 고리별 중심을 절대 면적으로 가중한다.
+    const weight = Math.abs(a);
+    cx += (rx / (3 * a)) * weight;
+    cy += (ry / (3 * a)) * weight;
+    total += weight;
+  }
+  if (total === 0) {
+    const [x, y] = polygons[0][0][0];
+    return [x, y];
+  }
+  return [cx / total, cy / total];
+}
+
 export async function loadCountryMap(
   country: CountryConfig,
 ): Promise<CountryMap> {
@@ -103,6 +139,7 @@ export function buildCountryMap(
       bounds: path.bounds(f),
       centroid: path.centroid(f),
       groupId,
+      center: geoCenter(f.geometry),
     };
   });
 

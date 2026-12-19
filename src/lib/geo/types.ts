@@ -36,6 +36,8 @@ export interface RegionShape extends Region, AreaShape {
   feature: Feature<RegionGeometry>;
   /** 줌 아웃 시 함께 묶여 보이는 그룹 (예: 서울특별시, 수원시) */
   groupId: string | null;
+  /** 경위도 중심점 [경도, 위도]. 지역 간 거리 계산에 쓴다. */
+  center: [number, number];
 }
 
 /**
