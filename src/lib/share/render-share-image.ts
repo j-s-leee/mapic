@@ -54,13 +54,15 @@ export interface ShareImageInput {
   distanceKm: number | null;
   visitedCount: number;
   format: ShareFormat;
+  /** 내 사진 대신 단색으로 칠한다 (사진을 보이고 싶지 않을 때). 사진은 불러오지도 않는다. */
+  hidePhotos?: boolean;
 }
 
 /**
  * 공유 이미지의 색. 렌더할 때마다 현재 Astryx 테마 토큰(라이트 모드)에서 읽는다.
  * 지역 경계선과 확대 원 배경은 페이지 배경색을 쓴다.
  */
-type Palette = ShareColors & { regionStroke: string; sea: string };
+type Palette = ShareColors & { regionStroke: string; sea: string; visited: string };
 let C = {} as Palette;
 
 /** 뽑기 결과를 공유용 PNG 이미지로 그린다. 모든 작업은 브라우저 안에서 끝난다. */
@@ -74,8 +76,16 @@ export async function renderShareImage(input: ShareImageInput): Promise<Blob> {
   if (!ctx) throw new Error("이미지를 만들 수 없는 브라우저예요");
 
   const colors = readShareColors();
-  C = { ...colors, regionStroke: colors.background, sea: colors.background };
-  const images = await loadImages(input.fills);
+  C = {
+    ...colors,
+    regionStroke: colors.background,
+    sea: colors.background,
+    // 사진을 가렸을 때 가본 곳의 색. 빈칸(연한 회색)과 뽑힌 곳(강조색) 사이의 진하기.
+    visited: withAlpha(colors.accent, 0.42),
+  };
+  const images = input.hidePhotos
+    ? new Map<string, HTMLImageElement | null>()
+    : await loadImages(input.fills);
   const font = fontFamily("--font-family-body");
   const headingFont = fontFamily("--font-family-heading");
   await loadFonts(input, font, headingFont);
@@ -168,7 +178,15 @@ function drawMapLayer(
     const img = fill && images.get(fill.url);
     return fill && img ? { fill, img } : null;
   };
+  /** 가본 곳(대표 사진이 있는 곳). 사진을 가리면 단색으로 칠한다. */
+  const isVisited = (id: string) =>
+    input.hidePhotos ? fills.has(id) : photoOf(id) !== null;
   const paint = (area: MapArea, path: Path2D) => {
+    if (input.hidePhotos && fills.has(area.id)) {
+      ctx.fillStyle = C.visited;
+      ctx.fill(path);
+      return;
+    }
     const photo = photoOf(area.id);
     if (photo) {
       const r = coverRect(
@@ -192,7 +210,7 @@ function drawMapLayer(
   ctx.lineJoin = "round";
 
   // 지도의 전국 보기와 같이, 사진이 있는 그룹(서울특별시 등)은 하나로 그린다.
-  const filledGroups = map.groups.filter((g) => photoOf(g.id));
+  const filledGroups = map.groups.filter((g) => isVisited(g.id));
   const filledGroupIds = new Set(filledGroups.map((g) => g.id));
   const strokes: Path2D[] = [];
   for (const r of map.regions) {

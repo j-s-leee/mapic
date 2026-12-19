@@ -39,6 +39,17 @@ const FORMATS: { id: ShareFormat; label: string; description: string }[] = [
   { id: "story", label: "스토리", description: "9:16 전체 화면" },
 ];
 
+/** 사진 가리기 선택은 다음 공유에도 그대로 쓴다. */
+const HIDE_PHOTOS_KEY = "mapic:share-hide-photos";
+
+function readHidePhotos() {
+  try {
+    return localStorage.getItem(HIDE_PHOTOS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 interface Rendered {
   key: string;
   file: File | null;
@@ -58,6 +69,15 @@ export function ShareDialog({
 }: ShareDialogProps) {
   // 거리는 사는 곳을 짐작하게 할 수 있으므로 기본으로 숨긴다.
   const [showDistance, setShowDistance] = useState(false);
+  const [hidePhotos, setHidePhotosState] = useState(readHidePhotos);
+  const setHidePhotos = (value: boolean) => {
+    setHidePhotosState(value);
+    try {
+      localStorage.setItem(HIDE_PHOTOS_KEY, value ? "1" : "0");
+    } catch {
+      // 저장하지 못해도 이번에는 적용된다.
+    }
+  };
   const [format, setFormat] = useState<ShareFormat>("feed");
   const [rendered, setRendered] = useState<Rendered | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -65,7 +85,7 @@ export function ShareDialog({
   const fileName = `mapic-next-trip-${input.target.code}${
     format === "story" ? "-story" : ""
   }.png`;
-  const key = `${input.target.id}:${showDistance}:${format}`;
+  const key = `${input.target.id}:${showDistance}:${format}:${hidePhotos}`;
   const layout = SHARE_LAYOUTS[format];
 
   useEffect(() => {
@@ -76,6 +96,7 @@ export function ShareDialog({
       ...input,
       distanceKm: showDistance ? distanceKm : null,
       format,
+      hidePhotos,
     })
       .then((blob) => {
         if (cancelled) return;
@@ -143,7 +164,6 @@ export function ShareDialog({
       label="결과 이미지 공유"
       width={440}
       maxHeight="92dvh"
-      sheetHeight="tall"
     >
       <VStack gap={4}>
         <DialogHeader
@@ -204,6 +224,13 @@ export function ShareDialog({
             </AspectRatio>
           </div>
         </Center>
+
+        <CheckboxInput
+          label="내 사진 가리기"
+          description="가본 곳을 사진 대신 색으로 칠해요"
+          value={hidePhotos}
+          onChange={(checked) => setHidePhotos(checked)}
+        />
 
         {distanceKm !== null && (
           <CheckboxInput
